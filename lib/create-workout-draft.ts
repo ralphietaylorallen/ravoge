@@ -98,8 +98,7 @@ export async function createGeneratedWorkoutDraft({
       .map(row => ({ exercises: row.original_recommendation })),
   };
 
-  // Paid calls are bounded per authenticated Coach; repeated submissions still
-  // have a safe deterministic path instead of an unbounded provider loop.
+  // Bound paid calls per authenticated trainer.
   const { count, error: countError } = await supabase
     .from("generated_prescriptions")
     .select("id", { count: "exact", head: true })
@@ -111,11 +110,19 @@ export async function createGeneratedWorkoutDraft({
     : await generateIntelligentWorkout(generationInput);
   if((input as GenerationInput).intakeContext?.version===2 && !result.workout) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
-    if (countError || (count ?? 4) > 3) return { ok: false, status: 429, message: "Wait a minute before trying another workout draft." };
+    if (countError || count === null) return { ok: false, status: 503, message: "Ravoge could not check the recent generation count. Try again shortly." };
+    if (count > 3) return { ok: false, status: 429, message: "Wait a minute before trying another workout draft." };
     const retryable = result.reason === "not_configured" || result.reason === "unavailable" || result.reason === "timeout";
-    const message = "blocker" in result && result.blocker ? result.blocker : retryable
-      ? "The workout generator did not finish. Try again shortly or use the coach-built workout editor. No workout was assigned."
-      : "A verified workout could not be created from compatible gym programming. Review the intake and gym references, then try again. No workout was assigned.";
+    const providerStatus = "providerStatus" in result ? result.providerStatus : undefined;
+    const message = "blocker" in result && result.blocker ? result.blocker :
+      result.reason === "not_configured" ? "OpenAI is unconfigured for this Ravoge deployment. You can use the coach-built workout editor." :
+      "quotaExhausted" in result && result.quotaExhausted ? "The OpenAI project has no generation quota available. You can use the coach-built workout editor." :
+      providerStatus === 401 || providerStatus === 403 ? "OpenAI denied access for Ravoge. You can use the coach-built workout editor." :
+      providerStatus === 404 ? "The configured OpenAI workout model is unavailable. You can use the coach-built workout editor." :
+      providerStatus === 400 ? "OpenAI rejected the workout request. You can use the coach-built workout editor." :
+      providerStatus === 429 ? "OpenAI is temporarily limiting workout requests. Try again shortly." :
+      retryable ? "The workout generator did not finish. Try again shortly or use the coach-built workout editor. No workout was assigned." :
+      "A verified workout could not be created from compatible gym programming. Review the intake and gym references, then try again. No workout was assigned.";
     return { ok: false, status: retryable ? 503 : 409, message };
   }
   // The legacy deterministic fallback reads exact-goal references. If the
