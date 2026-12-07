@@ -30,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     const { error } = await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: readiness.intakeId });
     if (error) return reply({ error: "The intake review could not be saved. Reopen the client’s intake and try again." }, 422);
   }
-  const result = await createGeneratedWorkoutDraft({ clientId, plannedFor: { organizationId: membership.organization_id, date: body.date, time: body.time }, supabase, userId });
+  const result = await createGeneratedWorkoutDraft({ clientId, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
   if (!result.ok) return reply({ error: result.message }, result.status);
   const base = `/coach/clients/${clientId}`;
   const query = new URLSearchParams({ mode: "plan" });
