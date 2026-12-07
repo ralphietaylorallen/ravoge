@@ -21,7 +21,7 @@ test("approval accepts a coach-added exercise from the current gym and rejects a
       create function public.approve_pound_before_spots(uuid,text,text,date,smallint,jsonb) returns uuid
       language plpgsql as $$ begin update public.generated_prescriptions set final_prescription=$6 where id=$1; return $1; end $$;
     `);
-    const sql = await readFile(new URL("../../supabase/migrations/20261207223915_allow_coach_gym_exercise_additions.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../supabase/migrations/20261207234919_allow_coach_gym_exercise_additions.sql", import.meta.url), "utf8");
     await db.exec(sql);
     const [draft, org, client, coach, other] = Array.from({ length: 5 }, (_, i) => `ce000000-0000-4000-8000-00000000000${i + 1}`);
     const audit = { rows: [{ exerciseId: "first", referenceId: "gym-source", segmentKey: "row_1" }] };
