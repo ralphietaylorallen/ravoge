@@ -174,7 +174,7 @@ export function validateAssistedWorkout(output: string, input: GenerationInput):
 }
 
 export async function generateAssistedWorkout(input: GenerationInput, client?: ResponsesClient): Promise<
-  { workout: AssistedWorkout; model: string; reason?: never } | { workout: null; reason: FallbackReason; model?: never; issue?: keyof typeof QUALITY_REPAIR_HINTS }
+  { workout: AssistedWorkout; model: string; reason?: never } | { workout: null; reason: FallbackReason; model?: never; issue?: keyof typeof QUALITY_REPAIR_HINTS; providerStatus?: number; quotaExhausted?: boolean }
 > {
   if (!client && !process.env.OPENAI_API_KEY) return { workout: null, reason: "not_configured" };
   const sdk = client ?? new OpenAI({ maxRetries: 0, timeout: input.schemaVersion === 2 ? 16_000 : 12_000 });
@@ -182,6 +182,8 @@ export async function generateAssistedWorkout(input: GenerationInput, client?: R
   let reason: FallbackReason = "unavailable";
   let repairIssue: keyof typeof QUALITY_REPAIR_HINTS | null = null;
   let repairContext: QualityRepairContext | undefined;
+  let providerStatus: number | undefined;
+  let quotaExhausted = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     const remaining=input.generationDeadline ? input.generationDeadline-Date.now() : Infinity;
     if(remaining<=1000) { reason="timeout"; break; }
@@ -200,14 +202,15 @@ export async function generateAssistedWorkout(input: GenerationInput, client?: R
       repairContext = error instanceof QualityValidationError ? error.repair : undefined;
       reason = error instanceof OpenAI.APIConnectionTimeoutError || (error instanceof Error && error.name === "TimeoutError") ? "timeout"
         : error instanceof SyntaxError || (error instanceof Error && error.message === "invalid_output") ? "invalid_output" : "unavailable";
-      const providerStatus = error instanceof OpenAI.APIError ? error.status : undefined;
+      providerStatus = error instanceof OpenAI.APIError ? error.status : undefined;
+      quotaExhausted = providerStatus === 429 && error instanceof OpenAI.APIError && error.code === "insufficient_quota";
       console.warn("[Ravoge generation] rejected output", {
         issue: repairIssue ?? reason, attempt: attempt + 1, ...(providerStatus ? { providerStatus } : {}),
       });
-      if (providerStatus && [400, 401, 403, 404].includes(providerStatus)) break;
+      if (quotaExhausted || providerStatus && [400, 401, 403, 404].includes(providerStatus)) break;
     }
   }
-  return { workout: null, reason, ...(repairIssue ? {issue:repairIssue} : {}) };
+  return { workout: null, reason, ...(repairIssue ? { issue: repairIssue } : {}), providerStatus, quotaExhausted };
 }
 
 export function configuredWorkoutModel() {
