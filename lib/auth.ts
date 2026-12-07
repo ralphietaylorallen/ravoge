@@ -26,7 +26,7 @@ export async function getActiveMemberships(
   authenticatedClient?: SupabaseClient,
 ) {
   const supabase = authenticatedClient ?? await createClient();
-  const { data, error } = await supabase.rpc("get_my_authorized_memberships");
+  const { data, error } = await supabase.rpc("get_my_authorized_views");
   if (error) throw new Error("Ravoge access could not be verified. Please retry.");
   // The RPC derives the identity from auth.uid(), never from this argument.
   return ((data ?? []) as (AuthorizedMembership & { user_id: string })[])

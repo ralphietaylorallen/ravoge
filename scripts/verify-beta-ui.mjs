@@ -60,6 +60,8 @@ try {
     insert into public.organizations(id,name,timezone) values('${org}','Ravoge Beta Verification ${run}','UTC');
     update public.organization_preworkout_questions set question_text='QA session question '||position where organization_id='${org}';
     ${users.filter(user => ["owner", "coach", "client"].includes(user.role)).map(user => `insert into public.organization_memberships(organization_id,user_id,role) values('${org}','${user.id}','${user.role}');`).join("\n")}
+    ${env.RAVOGE_ACCESS_MODES_QA === "yes" ? `update public.organization_memberships set client_access_status='active',beta_client_number=2,beta_client_expires_at=now()+interval '504 hours' where organization_id='${org}' and user_id='${users[4].id}';
+    insert into public.client_sleep_scores(organization_id,client_user_id,log_date,score) values('${org}','${users[4].id}',current_date,82);` : ""}
     ${users.filter(user => user.role === "client").map(user => `insert into public.coach_client_assignments(organization_id,coach_user_id,client_user_id) values('${org}','${users[3].id}','${user.id}');`).join("\n")}
     ${users.filter(user => ["invited_coach", "existing_client"].includes(user.role)).map(user => `select set_config('request.jwt.claim.sub','${user.id}',true); select public.register_unaffiliated_account_type('${user.role === "invited_coach" ? "coach" : "client"}');`).join("\n")}
     ${env.RAVOGE_INVITATION_CLEAR_QA === "yes" ? `insert into public.organization_invitations(organization_id,invited_by,email,role,token_hash,created_at,expires_at) values('${org}','${users[0].id}','${expiredInviteEmail}','client',encode(extensions.digest('${randomBytes(32).toString("hex")}','sha256'),'hex'),now()-interval '2 days',now()-interval '1 day');` : ""}

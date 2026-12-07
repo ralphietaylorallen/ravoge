@@ -3,7 +3,8 @@ import Link from "next/link";
 
 import { logoutAction } from "@/app/auth/actions";
 import { Logo } from "@/components/logo";
-import { dashboardForRole, type AccountRole } from "@/lib/auth";
+import { dashboardForRole, getActiveMembership, type AccountRole } from "@/lib/auth";
+import { betaClientName } from "@/lib/access-selection";
 import { DashboardNavigation } from "./dashboard-navigation";
 import { ProfilePhoto } from "./profile-photo";
 import { createClient } from "@/lib/supabase/server";
@@ -28,8 +29,10 @@ export async function DashboardShell({
 }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  const testName = user && role === "client" ? betaClientName(await getActiveMembership(user.id, supabase)) : null;
+  const displayName = testName ?? name;
   const { data: profile } = user ? await supabase.from("profiles").select("avatar_path").eq("id", user.id).maybeSingle() : { data: null };
-  const photo = await getProfileImageUrl(supabase, profile?.avatar_path);
+  const photo = testName ? null : await getProfileImageUrl(supabase, profile?.avatar_path);
   const { data: groupProgrammingAllowed } = role === "coach" ? await supabase.rpc("can_manage_group_programming") : { data: false };
   const navigation = role === "owner"
     ? [{ href: "/owner", label: "Overview" }, { href: "/owner/team", label: "Team" }, { href: "/owner/schedule", label: "Schedule" }, { href: "/owner/clients", label: "Clients" }, { href: "/owner/reports", label: "Reports" }, { href: "/owner/revenue", label: "Revenue" }, { href: "/owner/payroll", label: "Payroll" }, { href: "/owner/equipment", label: "Equipment" }, { href: "/owner/training-library", label: "Training library" }, { href: "/owner/apps", label: "Apps & access" }, { href: "/owner/demo", label: "Demo" }]
@@ -45,15 +48,15 @@ export async function DashboardShell({
         <Logo href={dashboardForRole(role)} />
         <DashboardNavigation items={navigation} role={role} />
         <div className={styles.identity}>
-          <ProfilePhoto name={name} size="small" url={photo} />
+          <ProfilePhoto name={displayName} size="small" url={photo} />
           <span>{role}</span>
-          <strong>{name}</strong>
+          <strong>{displayName}</strong>
           <small>{gymName}</small>
         </div>
       </aside>
       <div className={role === "coach" ? `${styles.frame} ${workspace.coachFrame}` : styles.frame}>
         <header className={styles.header}>
-          <div><span className={styles.mobileBrand}><Logo href={dashboardForRole(role)} /></span><small>{gymName}</small></div>
+          <div><span className={styles.mobileBrand}><Logo href={dashboardForRole(role)} /></span><small>{testName ?? gymName}</small></div>
           <div className={styles.headerActions}>
             <span className={styles.role}>{role} access</span>
             {role !== "owner" && <Link className={styles.logout} href="/access">Switch view</Link>}
@@ -64,7 +67,7 @@ export async function DashboardShell({
         </header>
         {!compact && <section className={styles.hero}>
           <p className={styles.eyebrow}>{gymName}</p>
-          <h1 className={styles.title}>Welcome, {name}.</h1>
+          <h1 className={styles.title}>Welcome, {displayName}.</h1>
           <p className={styles.lede}>Secure training operations, built around coach judgment.</p>
         </section>}
         {compact && <div className={styles.operationTopSpace} />}

@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth";
 import { getProfileThumbnailUrl as getProfileImageUrl } from "@/lib/profile-images";
 
 type ClientMembership = {
+  beta_client_number: number | null;
   created_at: string;
   invitation_id: string | null;
   status: "active" | "inactive";
@@ -34,7 +35,7 @@ export default async function OwnerClientsPage() {
     supabase.from("organizations").select("name,timezone").eq("id", organizationId).single(),
     supabase
       .from("organization_member_roles")
-      .select("user_id,status,invitation_id,created_at")
+      .select("user_id,status,invitation_id,created_at,beta_client_number")
       .eq("organization_id", organizationId)
       .eq("role", "client")
       .order("created_at"),
@@ -80,7 +81,7 @@ export default async function OwnerClientsPage() {
       const coachId = coachByClient.get(client.user_id);
       const next = latestAppointments.get(client.user_id);
       const workout = latestWorkouts.get(client.user_id);
-      return { id: client.user_id, name: names.get(client.user_id) ?? "Client", photo: photos.get(client.user_id) ?? null, status: client.status, coachId: coachId ?? null, coach: coachId ? names.get(coachId) ?? "Coach" : "Not assigned", joined: date(client.created_at), nextSession: next ? date(next.starts_at, true) : "None", intake: latestIntakes.has(client.user_id) ? "Complete" : "Pending", workout: workout ? date(workout.completed_at ?? workout.updated_at) : "None" };
+      return { id: client.user_id, name: client.beta_client_number ? `Test Client ${client.beta_client_number}` : names.get(client.user_id) ?? "Client", photo: client.beta_client_number ? null : photos.get(client.user_id) ?? null, status: client.status, coachId: coachId ?? null, coach: coachId ? names.get(coachId) ?? "Coach" : "Not assigned", joined: date(client.created_at), nextSession: next ? date(next.starts_at, true) : "None", intake: latestIntakes.has(client.user_id) ? "Complete" : "Pending", workout: workout ? date(workout.completed_at ?? workout.updated_at) : "None" };
     })} />
   </DashboardShell>;
 }
