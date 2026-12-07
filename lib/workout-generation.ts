@@ -12,6 +12,7 @@ import type { InjurySpot, IntakeContext } from "./intake-history.ts";
 import type { EvidenceCollection } from "./exercise-evidence.ts";
 import type { ProvenanceAudit } from "./workout-provenance.ts";
 import { projectRecentSessionContext, type RecentSessionContext } from "./session-report-context.ts";
+import { projectCoachWorkoutHistory, type CoachWorkoutHistory } from "./coach-workout-history.ts";
 
 export const PROGRAMMING_RULES_VERSION = "ravoge-reviewed-2026.1";
 export const FALLBACK_MESSAGE = "Ravoge used safe fallback generation for this workout.";
@@ -28,6 +29,7 @@ export type GenerationInput = {
     sourceKind?: "raw_reference"; segments?:{key:string;exerciseIds:string[]}[]; rawStyle?: {exerciseIds:string[];formats:string[];terms:string[];rawProtocolsUnverified:boolean} }[];
   history: { status: string; exercises: SourceExercise[] }[];
   recentSessionContext?:RecentSessionContext;
+  coachWorkoutHistory?: CoachWorkoutHistory[];
   age?: number | null;
   recentDrafts?: { exercises: { libraryExerciseId:string; sets:number; reps:number; restSeconds?:number; targetRpe?:number; protocol?:WorkoutProtocol }[] }[];
   schemaVersion?: number; facilities?: { type: string; length: number; unit: string }[]; publishedCount?: number;
@@ -105,15 +107,16 @@ export function deidentifiedGenerationInput(input: GenerationInput) {
     } : null,
     todayReadiness: input.todayReadiness ?? null,
     recentSessionContext: projectRecentSessionContext(input.recentSessionContext),
+    coachEdits: projectCoachWorkoutHistory(input.coachWorkoutHistory, keys),
     previousDrafts: (input.recentDrafts ?? []).map(d=>({sequence:d.exercises.filter(e=>keys.has(e.libraryExerciseId)).map(e=>({exerciseKey:keys.get(e.libraryExerciseId),sets:e.sets,reps:e.reps,restSeconds:e.restSeconds,targetRpe:e.targetRpe,protocol:e.protocol?{block:e.protocol.block,format:e.protocol.format,measurement:e.protocol.measurement,workSeconds:e.protocol.workSeconds,distance:e.protocol.distance,distanceUnit:e.protocol.distanceUnit,perSide:e.protocol.perSide,targetRpe:e.protocol.targetRpe,intervalSeconds:e.protocol.intervalSeconds,blockDurationSeconds:e.protocol.blockDurationSeconds}:undefined}))})),
-    sessionPlanning: "Plan the next session using actual recorded outcomes and today’s readiness. Preserve useful main lifts for skill/progression; rotate compatible accessory patterns or training emphasis across the planned weekly days. Completed sets are evidence; unrecorded sets and unperformed drafts are not. Previous drafts show alternatives already offered, not completed work. Do not reproduce the same draft unchanged or vary only its title/rationale/order. Make a purposeful change to main-work targets, emphasis or compatible accessory selection, with a short factual reason. Do not increase effort when pain, failed reps or poor recovery suggest regression. Unknown effort does not justify increasing load. Never swap exercises merely for novelty.",
+    sessionPlanning: "Use actual recorded outcomes and today’s readiness. Treat the latest saved Coach exercise additions, removals and adjustments as preferences for this client. When compatible, favor a Coach-added movement, leave a Coach-removed movement out, and use the edited sets, reps or rest as context for progression. Approved edits are programming decisions, and saved draft edits are provisional. Neither is evidence that the client performed the workout. Current safety restrictions, equipment and actual performance take priority. Preserve useful main lifts and vary accessory selection or programming dose with a concrete reason. Do not reproduce an unchanged draft or increase effort when pain, failed reps or poor recovery suggest regression.",
     goal: input.goal, secondaryGoal: input.secondaryGoal, experience: input.experience,
     trainingFocus: input.trainingFocus ?? null,
     weeklyFrequency: input.frequency, requestedDurationMinutes: input.duration,
     ...(input.intakeContext?.version===2 ? {savedIntake:{...input.intakeContext,noInjuryReport:input.injurySpots?.length?false:input.intakeContext.noInjuryReport}, injurySpots:input.injurySpots?.map((spot,index)=>({...spot,id:undefined,spotKey:`spot_${index+1}`})), assessments:input.intakeAssessment?{...input.intakeAssessment,strengthAssessments}:undefined,
       evidence:input.evidence?.sources.map(s=>({id:s.id,title:s.title,recommendations:s.recommendations,limitations:s.limitations,applicability:s.applicability})),
       evidenceRetrieval:input.evidence?{retrieved:true,cacheHit:input.evidence.cacheHit}:null,
-      requirements:["Use every saved restriction; no diagnosis, rehabilitation treatment or inferred surgical clearance.","Explain the goal, weekly structure for planned gym days, recovery, adaptations, missing information, and progression/regression criteria in the coach rationale.","At least 90% of main-work sets/station efforts must have valid gym-reference segment provenance. Exclude warm-up/cooldown/rest. Never pad work to meet the ratio. Substitutions need specific constraint/goal reasons and verified evidence IDs."]}:{}),
+      requirements:["Use every saved restriction; no diagnosis, rehabilitation treatment or inferred surgical clearance.","Explain the goal, weekly structure for planned gym days, recovery, adaptations, missing information, and progression/regression criteria in the coach rationale.","At least 90% of main-work sets/station efforts must have valid gym-reference segment provenance. Exclude warm-up/cooldown/rest. Never pad work to meet the ratio. Substitutions need specific constraint/goal reasons and verified evidence IDs.", ...(input.evidence?.mode === "reviewed_cache" ? ["Select every exercise from compatible gym-reference segments. General cached guidance cannot verify an exercise outside those segments. Adapt the structure, dose and compatible gym exercise selection for this client."] : [])]}:{}),
     bodyComposition: numbers(input.bodyComposition, ["weightKg", "bodyFatPercentage", "skeletalMuscleMassKg"]),
     optionalTargets: numbers(input.targets, ["weightKg", "bodyFatPercentage", "skeletalMuscleMassKg"]),
     restrictions: { tags: input.restrictions.tags, hasInjuries: input.restrictions.hasInjuries, hasPain: input.restrictions.hasPain,
@@ -197,7 +200,11 @@ export async function generateAssistedWorkout(input: GenerationInput, client?: R
       repairContext = error instanceof QualityValidationError ? error.repair : undefined;
       reason = error instanceof OpenAI.APIConnectionTimeoutError || (error instanceof Error && error.name === "TimeoutError") ? "timeout"
         : error instanceof SyntaxError || (error instanceof Error && error.message === "invalid_output") ? "invalid_output" : "unavailable";
-      console.warn("[Ravoge generation] rejected output", { issue: repairIssue ?? reason, attempt: attempt + 1 });
+      const providerStatus = error instanceof OpenAI.APIError ? error.status : undefined;
+      console.warn("[Ravoge generation] rejected output", {
+        issue: repairIssue ?? reason, attempt: attempt + 1, ...(providerStatus ? { providerStatus } : {}),
+      });
+      if (providerStatus && [400, 401, 403, 404].includes(providerStatus)) break;
     }
   }
   return { workout: null, reason, ...(repairIssue ? {issue:repairIssue} : {}) };

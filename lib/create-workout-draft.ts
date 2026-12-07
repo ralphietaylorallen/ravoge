@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { coachWorkoutHistory } from "@/lib/coach-workout-history";
 import { generationSaveIssue } from "@/lib/workout-generation-quality";
 import { type GenerationInput } from "@/lib/workout-generation";
 import { generateIntelligentWorkout, requiresReviewedGymRetry } from "@/lib/workout-intelligence";
@@ -18,6 +19,7 @@ export async function createGeneratedWorkoutDraft({
   clientId,
   bookingId,
   dayOfSession = false,
+  organizationId,
   plannedFor,
   supabase,
   userId,
@@ -25,7 +27,8 @@ export async function createGeneratedWorkoutDraft({
   clientId: string;
   bookingId?: string;
   dayOfSession?: boolean;
-  plannedFor?: { organizationId: string; date: string; time: string };
+  organizationId: string;
+  plannedFor?: { date: string; time: string };
   supabase: SupabaseClient;
   userId: string;
 }): Promise<GeneratedWorkoutDraftResult> {
@@ -34,7 +37,7 @@ export async function createGeneratedWorkoutDraft({
   }
 
   const initial = plannedFor
-    ? await supabase.rpc("begin_planned_workout_draft", { target_organization_id: plannedFor.organizationId, target_client_user_id: clientId, target_date: plannedFor.date, target_time: plannedFor.time }).abortSignal(AbortSignal.timeout(5000))
+    ? await supabase.rpc("begin_planned_workout_draft", { target_organization_id: organizationId, target_client_user_id: clientId, target_date: plannedFor.date, target_time: plannedFor.time }).abortSignal(AbortSignal.timeout(5000))
     : bookingId
     ? await supabase.rpc("begin_booking_workout_draft", {target_booking_id:bookingId,target_client_user_id:clientId}).abortSignal(AbortSignal.timeout(5000))
     : await supabase.rpc("generate_initial_prescription_v0", {target_client_user_id:clientId}).abortSignal(AbortSignal.timeout(5000));
@@ -62,16 +65,38 @@ export async function createGeneratedWorkoutDraft({
     };
   }
 
-  const [{data:intake,error:ageError},{data:recent,error:recentError},{data:sessionContext,error:contextError}]=await Promise.all([
-    supabase.from("client_intakes").select("birth_year").eq("id",input.intakeId).eq("client_user_id",clientId).abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
-    supabase.from("generated_prescriptions").select("original_recommendation").eq("client_user_id",clientId).eq("coach_user_id",userId).neq("id",data).order("generated_at",{ascending:false}).limit(3).abortSignal(AbortSignal.timeout(5000)),
-    supabase.rpc("get_recent_session_report_context",{target_prescription_id:data}).abortSignal(AbortSignal.timeout(5000)),
+  const clientPrescriptions = <Columns extends string>(columns: Columns) => supabase.from("generated_prescriptions").select(columns)
+    .eq("organization_id", organizationId).eq("client_user_id", clientId).eq("coach_user_id", userId).neq("id", data);
+  const [intake, recent, approved, saved, sessionContext] = await Promise.all([
+    supabase.from("client_intakes").select("birth_year").eq("id", input.intakeId).eq("organization_id", organizationId)
+      .eq("client_user_id", clientId).abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
+    clientPrescriptions("original_recommendation").in("status", ["draft", "assigned"])
+      .neq("engine_version", "prescription-v0.2").order("generated_at", { ascending: false }).limit(3).abortSignal(AbortSignal.timeout(5000)),
+    clientPrescriptions("status, original_recommendation, final_prescription, changed_at:approved_at")
+      .eq("status", "assigned").eq("coach_modified", true).order("approved_at", { ascending: false, nullsFirst: false })
+      .limit(8).abortSignal(AbortSignal.timeout(5000)),
+    clientPrescriptions("status, original_recommendation, coach_draft:generation_context->coachDraft, changed_at:generation_context->>draftSavedAt")
+      .eq("status", "draft").not("generation_context->>draftSavedAt", "is", null)
+      .order("generation_context->>draftSavedAt", { ascending: false }).limit(8).abortSignal(AbortSignal.timeout(5000)),
+    supabase.rpc("get_recent_session_report_context", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000)),
   ]);
-  if(ageError||recentError||contextError){
-    await supabase.rpc("discard_incomplete_quality_draft",{target_prescription_id:data});
-    return {ok:false,status:503,message:"The saved intake or recent sessions could not be loaded. Try again."};
+  if (intake.error || recent.error || approved.error || saved.error || sessionContext.error) {
+    await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
+    return { ok: false, status: 503, message: "The saved intake, coach edits or recent sessions could not be loaded. Try again." };
   }
-  const generationInput:GenerationInput={...input,...(scheduled&&!dayOfSession?{todayReadiness:null}:{}),recentSessionContext:sessionContext,age:ageFromBirthYear(intake?.birth_year),recentDrafts:(recent??[]).filter(d=>Array.isArray(d.original_recommendation)).map(d=>({exercises:d.original_recommendation}))};
+  const edited = [
+    ...(approved.data ?? []).map(row => ({ ...row, coach_draft: null })),
+    ...(saved.data ?? []).map(row => ({ ...row, final_prescription: null })),
+  ].sort((a, b) => (Date.parse(b.changed_at ?? "") || 0) - (Date.parse(a.changed_at ?? "") || 0)).slice(0, 8);
+  const generationInput: GenerationInput = {
+    ...input,
+    ...(scheduled && !dayOfSession ? { todayReadiness: null } : {}),
+    recentSessionContext: sessionContext.data,
+    age: ageFromBirthYear(intake.data?.birth_year),
+    coachWorkoutHistory: coachWorkoutHistory(edited),
+    recentDrafts: (recent.data ?? []).filter(row => Array.isArray(row.original_recommendation))
+      .map(row => ({ exercises: row.original_recommendation })),
+  };
 
   // Paid calls are bounded per authenticated Coach; repeated submissions still
   // have a safe deterministic path instead of an unbounded provider loop.
@@ -85,8 +110,13 @@ export async function createGeneratedWorkoutDraft({
     ? { workout: null, reason: "unavailable" as const, intelligence: undefined }
     : await generateIntelligentWorkout(generationInput);
   if((input as GenerationInput).intakeContext?.version===2 && !result.workout) {
-    await supabase.rpc("discard_incomplete_quality_draft",{target_prescription_id:data});
-    return {ok:false,status:409,message:"blocker" in result && result.blocker ? result.blocker : "A verified workout within the 90% gym-library requirement could not be created. Review intake restrictions and compatible gym programming, then try again. Nothing was assigned."};
+    await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
+    if (countError || (count ?? 4) > 3) return { ok: false, status: 429, message: "Wait a minute before trying another workout draft." };
+    const retryable = result.reason === "not_configured" || result.reason === "unavailable" || result.reason === "timeout";
+    const message = "blocker" in result && result.blocker ? result.blocker : retryable
+      ? "The workout generator did not finish. Try again shortly or use the coach-built workout editor. No workout was assigned."
+      : "A verified workout could not be created from compatible gym programming. Review the intake and gym references, then try again. No workout was assigned.";
+    return { ok: false, status: retryable ? 503 : 409, message };
   }
   // The legacy deterministic fallback reads exact-goal references. If the
   // wider reviewed catalog has compatible sources but that older shortlist

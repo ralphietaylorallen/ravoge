@@ -67,7 +67,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   catch(error){return reply({error:error instanceof Error?error.message:"Today’s check-in could not be saved."},422);}
   if (workoutId) return reply({ url: `/coach/clients/${clientId}/workouts/${workoutId}` }, 200);
   if (bookingId) {
-    const result = await createGeneratedWorkoutDraft({ clientId, bookingId, dayOfSession: true, supabase, userId });
+    const result = await createGeneratedWorkoutDraft({ clientId, bookingId, dayOfSession: true, organizationId: membership.organization_id, supabase, userId });
     if (!result.ok) return reply({ error: result.message }, result.status);
     const base = `/coach/clients/${clientId}`;
     if (result.workoutId) return reply({ url: `${base}/workouts/${result.workoutId}` }, 200);
@@ -96,7 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   const existingWorkout = selectTodayWorkout(existingWorkouts ?? [], now, timezone);
   if (existingWorkout) return reply({ url: `/${membership.role}/clients/${clientId}/workouts/${existingWorkout.id}` }, 200);
 
-  const result = await createGeneratedWorkoutDraft({ clientId, supabase, userId });
+  const result = await createGeneratedWorkoutDraft({ clientId, organizationId: membership.organization_id, supabase, userId });
   if (!result.ok) return reply({ error: result.message }, result.status);
 
   const suffix = result.generationIssue

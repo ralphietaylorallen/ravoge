@@ -564,7 +564,12 @@ export async function approvePrescriptionAction(
     : prepared
     ? await supabase.rpc("approve_prepared_prescription",{...approval,expected_revision:expectedRevision})
     : await supabase.rpc("approve_pound_prescription",approval);
-  if (error) return { message: "The workout could not be assigned. Recheck equipment, constraints, and client access.", status: "error" };
+  if (error) return {
+    message: error.message === "Coach-added exercise is missing a compatible gym reference"
+      ? "An added exercise has no compatible gym reference. Choose a supported exercise or use the coach-built workout editor."
+      : "The workout could not be assigned. Recheck equipment, constraints, and client access.",
+    status: "error",
+  };
 
   const bookedSessionId=currentDraft.generation_context?.preparedBookingId;
   if(typeof bookedSessionId==="string"&&UUID_PATTERN.test(bookedSessionId))revalidatePath(`/${membership.role}/clients/${clientId}/sessions/${bookedSessionId}`);

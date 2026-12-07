@@ -37,8 +37,9 @@ test("Plan generates for the selected client, date and time and returns to sched
   const response = await h.run();
   assert.equal(response.status, 201);
   assert.equal((await response.json()).url, `/coach/clients/${clientId}/prescriptions/draft?mode=plan`);
-  const generation = h.calls.find(call => call.name === "generate")?.args[0] as { clientId: string; plannedFor: { organizationId: string; date: string; time: string } };
-  assert.deepEqual(generation.plannedFor, { organizationId: "gym", date: "2027-01-05", time: "09:30" });
+  const generation = h.calls.find(call => call.name === "generate")?.args[0] as { clientId: string; organizationId: string; plannedFor: { date: string; time: string } };
+  assert.deepEqual(generation.plannedFor, { date: "2027-01-05", time: "09:30" });
+  assert.equal(generation.organizationId, "gym");
   assert.equal(generation.clientId, clientId);
   assert.ok(!h.calls.some(call => call.name.includes("training_readiness")));
 });

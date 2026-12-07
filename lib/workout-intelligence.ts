@@ -5,7 +5,7 @@ import OpenAI from "openai";
 import { configuredWorkoutModel, deidentifiedGenerationInput, generateAssistedWorkout, INDIVIDUAL_PROGRAMMING_RULES, type GenerationInput } from "./workout-generation.ts";
 import { BLOCKS, FORMATS } from "./workout-protocol.ts";
 import { referenceFallback } from "./reference-fallback.ts";
-import { retrieveExerciseEvidence } from "./exercise-evidence.ts";
+import { retrieveExerciseEvidence, reviewedExerciseEvidence } from "./exercise-evidence.ts";
 
 export const ANALYSIS_OBJECTIVES = ["strength","hypertrophy","aerobic_endurance","running_economy","general_fitness","fat_loss_support"] as const;
 export const PROGRESSION_FOCUS = ["technique_then_reps","gradual_volume","recovery_first","maintain_consistency"] as const;
@@ -19,7 +19,7 @@ const CACHE_TTL = 5*60_000;
 // its bounded intent is used to search already-reviewed structured records.
 export function planningProjection(input: GenerationInput) {
   const p=deidentifiedGenerationInput(input);
-  return {age:p.age,intakeRecovery:p.intakeRecovery,individualProgrammingRules:INDIVIDUAL_PROGRAMMING_RULES,recentSessionContext:p.recentSessionContext,previousDrafts:p.previousDrafts,sessionPlanning:p.sessionPlanning,goal:p.goal,secondaryGoal:p.secondaryGoal,trainingFocus:p.trainingFocus,experience:p.experience,
+  return {age:p.age,intakeRecovery:p.intakeRecovery,individualProgrammingRules:INDIVIDUAL_PROGRAMMING_RULES,recentSessionContext:p.recentSessionContext,coachEdits:p.coachEdits,previousDrafts:p.previousDrafts,sessionPlanning:p.sessionPlanning,goal:p.goal,secondaryGoal:p.secondaryGoal,trainingFocus:p.trainingFocus,experience:p.experience,
     ...(input.intakeContext?.version===2?{savedIntake:p.savedIntake,injurySpots:p.injurySpots,assessments:p.assessments,evidence:p.evidence}:{}),
     weeklyFrequency:p.weeklyFrequency,requestedDurationMinutes:p.requestedDurationMinutes,bodyComposition:p.bodyComposition,
     optionalTargets:p.optionalTargets,restrictions:p.restrictions,weightUnit:p.weightUnit,equipment:p.equipment,
@@ -74,6 +74,7 @@ export async function analyzeTrainingIntent(input:GenerationInput,client?:Client
 export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnalysis) {
   const candidates=new Map(input.candidates.map(c=>[c.id,c]));
   const performance=new Map(input.history.flatMap(w=>w.exercises.filter(e=>e.id&&e.performance).map(e=>[e.id!,e.performance!] as const)));
+  const editScore = coachEditScore(input);
   const objectives:Record<string,string[]>={strength:["strength"],muscle_gain:["hypertrophy"],conditioning:["aerobic_endurance"],athletic_performance:["running_economy","aerobic_endurance"],general_fitness:["general_fitness"],fat_loss:["fat_loss_support"],body_recomposition:["hypertrophy","fat_loss_support"]};
   const ranked = (input.knowledgeCatalog??input.references).map(reference=>{
     if(reference.sourceKind==="raw_reference" && reference.rawStyle) {
@@ -81,7 +82,7 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
       if (!ids.length) return { reference, score: 0 };
       const patterns=[...new Set(ids.map(id=>candidates.get(id)!.pattern))];
       const score=10+(reference.goal===input.goal?100:0)+patterns.reduce((n,p)=>{const rank=analysis.priorityPatterns.indexOf(p);return n+(rank<0?3:24-rank*3);},0)
-        +ids.reduce((n,id)=>{const p=performance.get(id);return n+(p?Math.max(-10,Math.min(6,p.recorded*2-p.problematic*5)):0);},0)
+        +ids.reduce((n,id)=>{const p=performance.get(id);return n+editScore(id)+(p?Math.max(-10,Math.min(6,p.recorded*2-p.problematic*5)):0);},0)
         +reference.rawStyle.formats.filter(f=>analysis.preferredFormats.includes(f)).length*10
         -(reference.duration?Math.min(30,Math.abs(reference.duration-input.duration)/2):0);
       return {reference:{...reference,rawStyle:{...reference.rawStyle,exerciseIds:ids}},score};
@@ -96,7 +97,8 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
     const goalMatch=reference.goal===input.goal?100:reference.goal===input.secondaryGoal?70:(objectives[reference.goal]??[]).some(g=>analysis.objectives.includes(g))?60:0;
     if(!rows.length || (!overlap && !goalMatch)) return {reference,score:0};
     const methods=new Set(rows.map(e=>e.protocol?.block)),formats=new Set(rows.map(e=>e.protocol?.format??"straight"));
-    const score=goalMatch+overlap+analysis.methods.filter(m=>methods.has(m as never)).length*8+analysis.preferredFormats.filter(f=>formats.has(f as never)).length*10-Math.min(30,Math.abs(reference.duration-input.duration)/2);
+    const score=goalMatch+overlap+analysis.methods.filter(m=>methods.has(m as never)).length*8+analysis.preferredFormats.filter(f=>formats.has(f as never)).length*10-Math.min(30,Math.abs(reference.duration-input.duration)/2)
+      + [...new Set(rows.map(row => row.libraryExerciseId!))].reduce((sum, id) => sum + editScore(id), 0);
     return {reference:{...reference,exercises:rows},score};
   }).filter(r=>r.score>0).sort((a,b)=>b.score-a.score||a.reference.id.localeCompare(b.reference.id));
   // Sources are alternative programming examples, not three full sessions to
@@ -116,14 +118,30 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   if(input.schemaVersion!==2) return {...await generateAssistedWorkout(input,client),intelligence:undefined};
   const sdk=client??(process.env.OPENAI_API_KEY?new OpenAI({maxRetries:0,timeout:input.intakeContext?.version===2?22000:16000}):undefined);
   if(input.intakeContext?.version===2) {
+    if (!sdk) {
+      console.warn("[Ravoge generation] OpenAI configuration missing");
+      return { workout: null, reason: "not_configured" as const, intelligence: undefined, method: undefined };
+    }
     const generationDeadline=Date.now()+35000;
-    try { input={...input,generationDeadline,evidence:await retrieveExerciseEvidence(input,sdk,generationDeadline)}; }
-    catch { return {workout:null,reason:"unavailable" as const,intelligence:undefined,method:undefined,blocker:"Verified exercise guidance could not be retrieved. Try again shortly; no workout was generated or assigned."}; }
+    try {
+      const evidence = reviewedExerciseEvidence(input) ?? await retrieveExerciseEvidence(input, sdk, generationDeadline - 15_000);
+      input = { ...input, generationDeadline, evidence };
+    } catch (error) {
+      console.warn("[Ravoge generation] exercise guidance unavailable", {
+        providerStatus: error instanceof OpenAI.APIError ? error.status : undefined,
+        timeout: error instanceof OpenAI.APIConnectionTimeoutError || error instanceof Error && error.name === "TimeoutError",
+      });
+      return {workout:null,reason:"unavailable" as const,intelligence:undefined,method:undefined,blocker:"Verified guidance for this intake is temporarily unavailable. Try again or use the coach-built workout editor. No workout was assigned."};
+    }
   }
   const intelligence=await analyzeTrainingIntent(input,sdk);
   const references=retrieveGymKnowledge(input,intelligence.analysis);
   if(input.intakeContext?.version===2 && !references.some(r=>r.segments?.some(s=>s.exerciseIds.length))) return {workout:null,reason:"invalid_output" as const,intelligence,method:undefined,blocker:"Gym library gap: no compatible gym-reference segments support this intake. Ask your Owner to add appropriate programming; no workout was assigned."};
-  const prepared={...input,candidates:referenceCandidates(input,references,intelligence.analysis),references,intelligence};
+  const candidates = referenceCandidates(input, references, intelligence.analysis);
+  if (input.evidence?.mode === "reviewed_cache" && candidates.length < 3) {
+    return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined, blocker: "This intake has fewer than three compatible exercises in the gym references. Add compatible gym programming or use the coach-built workout editor." };
+  }
+  const prepared = { ...input, candidates, references, intelligence };
   const result=await generateAssistedWorkout(prepared,sdk);
   if(!result.workout && references.length && input.intakeContext?.version!==2) {
     const fallback=referenceFallback(prepared);
@@ -140,15 +158,31 @@ export function requiresReviewedGymRetry(input: GenerationInput) {
 // At most two complementary canonical additions can reach the model alongside
 // three or more recognized compatible source movements. No validation is relaxed.
 export function referenceCandidates(input:GenerationInput,references:GenerationInput['references'],analysis:TrainingAnalysis) {
+  if (input.evidence?.mode === "reviewed_cache") {
+    const ids = new Set(references.flatMap(reference => reference.segments?.flatMap(segment => segment.exerciseIds) ?? []));
+    return input.candidates.filter(candidate => ids.has(candidate.id));
+  }
   if(!references.some(r=>r.sourceKind==='raw_reference')) return input.candidates;
   const sourceIds=new Set(references.flatMap(r=>r.rawStyle?.exerciseIds??r.exercises.map(e=>e.libraryExerciseId??'')));
   const matched=input.candidates.filter(c=>sourceIds.has(c.id));
   if(matched.length<3) return input.candidates;
   const patterns=new Set(matched.map(c=>c.pattern));
+  const editScore = coachEditScore(input);
   const score=(c:GenerationInput['candidates'][number])=>{
     const rank=analysis.priorityPatterns.indexOf(c.pattern);
-    return (patterns.has(c.pattern)?0:30)+(c.quality===input.goal?20:0)+(rank<0?0:Math.max(0,15-rank*2));
+    return (patterns.has(c.pattern)?0:30)+(c.quality===input.goal?20:0)+(rank<0?0:Math.max(0,15-rank*2))
+      + editScore(c.id);
   };
   const extras=input.candidates.filter(c=>!sourceIds.has(c.id)).sort((a,b)=>score(b)-score(a)||a.id.localeCompare(b.id)).slice(0,2);
   return [...matched,...extras];
+}
+
+function coachEditScore(input: GenerationInput) {
+  const changes = new Map<string, number>();
+  for (const { changes: rows } of input.coachWorkoutHistory ?? []) {
+    for (const { action, exerciseId } of rows) {
+      if (!changes.has(exerciseId)) changes.set(exerciseId, action === "added" ? 8 : action === "removed" ? -12 : 2);
+    }
+  }
+  return (exerciseId: string) => changes.get(exerciseId) ?? 0;
 }

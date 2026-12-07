@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { configuredWorkoutModel, type GenerationInput } from "./workout-generation.ts";
 import { generationAge } from "./session-programming.ts";
+import { programmingEvidence } from "./programming-evidence.ts";
 
 export const EVIDENCE_DOMAINS = ["acsm.org", "nsca.com", "orthoinfo.aaos.org", "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov", "nice.org.uk", "health.gov", "cdc.gov", "nia.nih.gov", "niddk.nih.gov"];
 export type ExerciseEvidence = { id:string; url:string; title:string; publishedAt:string|null; retrievedAt:string; recommendations:string[]; limitations:string[]; applicability:string };
-export type EvidenceCollection = { version:"retrieved-v1"; queryContext:ReturnType<typeof researchContext>; sources:ExerciseEvidence[]; cacheHit:boolean };
+export type EvidenceCollection = { version:"retrieved-v1"; queryContext:ReturnType<typeof researchContext>; sources:ExerciseEvidence[]; cacheHit:boolean; mode?: "reviewed_cache" };
 const cache = new Map<string,{ expires:number; collection:EvidenceCollection }>();
 
 /** Closed vocabulary only: never pass notes, names, dates, IDs, or medical prose to public search. */
@@ -18,6 +19,25 @@ export function researchContext(input:GenerationInput) {
     regions:[...new Set((input.injurySpots??[]).map(s=>s.region))].sort(),
     surgicalHistory:input.injurySpots?.some(s=>s.categories.includes("surgery"))??false,
     unknownRestrictions:input.injurySpots?.some(s=>s.clinicianInstructions==="unsure")??false };
+}
+
+export function reviewedExerciseEvidence(input: GenerationInput): EvidenceCollection | null {
+  const reviewed = programmingEvidence();
+  const age = generationAge(input);
+  const intake = input.intakeAssessment?.movementObservations;
+  if (reviewed.reviewDue || typeof age !== "number" || age < 18 || input.injurySpots?.length || input.todayReadiness?.hasPain ||
+      input.restrictions.hasInjuries || input.restrictions.hasPain || input.restrictions.hasLimitations ||
+      Boolean(intake?.limitations || intake?.injuries || intake?.clinicianNotes)) return null;
+
+  return {
+    version: "retrieved-v1", mode: "reviewed_cache", cacheHit: true, queryContext: researchContext(input),
+    sources: [{
+      ...reviewed.sources[0], id: "evidence_1", publishedAt: "2026-04-01", retrievedAt: `${reviewed.reviewedAt}T00:00:00Z`,
+      recommendations: [...reviewed.principles],
+      applicability: "General resistance-training guidance for healthy adults, adjusted to this client's readiness and recorded training.",
+      limitations: ["Does not establish individualized injury clearance or support a clinical substitution."],
+    }],
+  };
 }
 export function allowedEvidenceUrl(raw:string) {
   try { const u=new URL(raw); return u.protocol==="https:"&&!u.username&&!u.password&&EVIDENCE_DOMAINS.some(d=>u.hostname===d||u.hostname.endsWith(`.${d}`)); } catch { return false; }

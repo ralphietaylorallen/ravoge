@@ -5,6 +5,7 @@ import { generationSaveIssue, projectQualityContext, qualitySchemaFor, validateQ
 import { defaultProtocol } from "../../lib/workout-protocol.ts";
 import { deidentifiedGenerationInput, generateAssistedWorkout } from "../../lib/workout-generation.ts";
 import type { GenerationInput } from "../../lib/workout-generation.ts";
+import { coachWorkoutHistory } from "../../lib/coach-workout-history.ts";
 
 function context(goal="athletic_performance"):GenerationInput {
   const candidates=["squat","hinge","horizontal_pull","conditioning"].map((pattern,index)=>({id:`private-exercise-${index}`,name:"PRIVATE PERSON private@example.test",pattern,equipment:index===3?["rower"]:["dumbbells"],difficulty:"beginner",quality:"general_fitness",measurement:index===3?"time" as const:"reps" as const,laterality:"bilateral",repMax:20}));
@@ -18,6 +19,59 @@ function output(input:GenerationInput) {
   const rows=input.goal==="muscle_gain"?[0,1,2]:[0,1,2,3];
   return {title:"Individual Coach-review session",rationale:"Adapted reviewed gym structures to the saved goal, restrictions and actual resources.",durationMinutes:40,sourceReferenceKeys:["reference_1"],exercises:rows.map(index=>({exerciseKey:`exercise_${index+1}`,sets:3,reps:index===3?1:input.goal==="muscle_gain"?12:input.goal==="athletic_performance"?6:10,restSeconds:input.goal==="athletic_performance"?120:90,notes:"Coach confirms technique and load.",reason:"Compatible movement adapted to the Client goal and reviewed gym structure.",protocol:{...defaultProtocol(index===3?"time":"reps"),block:index===3?"conditioning":"strength"}}))};
 }
+
+test("routine generation validates a provider draft without live research and uses saved coach edits in both model requests", async t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-07T22:00:00Z"));
+  const input = context("fat_loss");
+  input.restrictions = { tags: [], hasInjuries: false, hasPain: false, hasLimitations: false, hasAvoidedExercises: false, coachReviewed: true };
+  input.intakeContext = { version: 2, age: 35, currentWeightLb: null, recentWorkoutDays: 2, success: "", targetDate: null, outsideActivity: "", outsideFrequency: "", sleepHours: 7, barriers: [], goalTarget: "", noInjuryReport: true };
+  const reference = input.references[2];
+  reference.segments = [{ key: "row_1", exerciseIds: input.candidates.map(c => c.id) }];
+  input.references = [reference];
+  input.knowledgeCatalog = [reference];
+  const prior = reference.exercises.slice(0, 3);
+  input.coachWorkoutHistory = coachWorkoutHistory([{ status: "draft", original_recommendation: prior, final_prescription: prior,
+    coach_draft: { exercises: [{ ...prior[0], reps: 11 }, prior[1], reference.exercises[3]], instructions: "PRIVATE COACH NOTES" } }]);
+  const responses: Record<string, unknown>[] = [];
+  const sdk = { responses: { create: async (request: { input: { content: string }[]; tools: unknown[] }) => {
+    assert.deepEqual(request.tools, []);
+    const projected = JSON.parse(request.input[0].content);
+    responses.push(projected);
+    assert.doesNotMatch(JSON.stringify(projected.coachEdits), /PRIVATE COACH NOTES|private-exercise/);
+    assert.equal(projected.coachEdits[0].changes.find((change: { action: string }) => change.action === "adjusted").dose.reps, 11);
+    if (responses.length === 1) return { status: "completed", output_text: JSON.stringify(analysis("fat_loss")) };
+    assert.equal(projected.coachEdits[0].changes.find((change: { action: string }) => change.action === "added").exerciseKey, "exercise_4");
+    const draft = output(input);
+    draft.exercises[0].reps = 11;
+    draft.exercises.splice(2, 1);
+    return { status: "completed", output_text: JSON.stringify({ ...draft,
+      coachReview: { goalSupport: "Develop consistent training.", weeklyPlan: [1,2,3].map(day => ({ day, focus: "Moderate training and recovery" })), injuryAdaptations: [], progression: "Progress after successful work.", regression: "Reduce volume when recovery falls.", unresolvedQuestions: [] },
+      exercises: draft.exercises.map(row => ({ ...row, provenance: { referenceKey: "reference_1", segmentKey: "row_1", adaptation: "Adapted for the client’s recent training", substitutionReason: "", evidenceIds: [] } })),
+    }) };
+  } } };
+  const result = await generateIntelligentWorkout(input, sdk as never);
+  assert.equal(responses.length, 2);
+  assert.equal("evidence" in result ? result.evidence?.mode : undefined, "reviewed_cache");
+  assert.equal(result.workout?.provenanceAudit?.gymPercentage, 100);
+  assert.deepEqual(result.workout?.exercises.map(row => row.libraryExerciseId), [input.candidates[0].id, input.candidates[1].id, input.candidates[3].id]);
+});
+
+test("a pain check-in requires applicable guidance and never silently uses the reviewed general source", async t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-07T22:00:00Z"));
+  const input = context("fat_loss");
+  input.intakeContext = { version: 2, age: 35, currentWeightLb: null, recentWorkoutDays: 2, success: "", targetDate: null, outsideActivity: "", outsideFrequency: "", sleepHours: 7, barriers: [], goalTarget: "", noInjuryReport: true };
+  input.todayReadiness = { answers: [4, 4, 2, 4, 4], hasPain: true, coachDecision: "accepted" };
+  let calls = 0;
+  const sdk = { responses: { create: async (request: { tools: { type: string }[] }) => {
+    calls++;
+    assert.equal(request.tools[0].type, "web_search");
+    throw new Error("Synthetic guidance outage");
+  } } };
+  const result = await generateIntelligentWorkout(input, sdk as never);
+  assert.equal(calls, 1);
+  assert.equal(result.workout, null);
+  assert.match("blocker" in result ? result.blocker ?? "" : "", /guidance for this intake is temporarily unavailable/);
+});
 
 test("the same fat-loss goal retains age and recovery differences in AI planning and cache identity", async () => {
   const older = context("fat_loss");
