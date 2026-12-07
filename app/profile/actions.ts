@@ -32,7 +32,10 @@ async function getProfileActor(role: Extract<AccountRole, "coach" | "client">) {
 }
 
 async function saveProfile(role: Extract<AccountRole, "coach" | "client">, formData: FormData): Promise<ProfileActionState> {
-  const { supabase } = await getProfileActor(role);
+  const { membership, supabase } = await getProfileActor(role);
+  if (role === "client" && membership?.beta_client_number) {
+    return { message: "Switch to Coach to edit your account profile.", status: "error" };
+  }
   const preferredName = text(formData, "preferredName", 80);
   const bio = text(formData, "bio", 1200);
   const patch: Record<string, unknown> = { bio, preferredName };

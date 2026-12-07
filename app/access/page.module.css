@@ -8,6 +8,7 @@
 .choice:hover { background:#24312e; }
 .choice:disabled { opacity:.55; cursor:default; }
 .choice small { font-size:.8rem; }
+.clientName { display:block; margin-top:.25rem; }
 .choice:focus-visible,.logout:focus-visible { outline:2px solid #f2cb7c; outline-offset:4px; }
 .content .hint { font-size:.85rem; margin:.6rem 0 0; }
 .logout { color:#b4ac9b; background:none; border:none; padding:.75rem 0; cursor:pointer; }

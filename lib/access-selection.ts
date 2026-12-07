@@ -17,7 +17,13 @@ export type AuthorizedMembership = {
   organization_name: string;
   role: AccessRole;
   status: "active";
+  beta_client_number?: number | null;
 };
+
+export function betaClientName(membership?: AuthorizedMembership | null) {
+  return membership?.role === "client" && membership.beta_client_number
+    ? `Test Client ${membership.beta_client_number}` : null;
+}
 
 export function selectAuthorizedMembership(memberships: AuthorizedMembership[], selection: AccessSelection | null) {
   return memberships.find(m => m.organization_id === selection?.organizationId && m.role === selection.role)

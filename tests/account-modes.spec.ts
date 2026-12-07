@@ -46,4 +46,26 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await single.getByRole("link",{name:"Team",exact:true}).click();
   await expect(single.getByRole("heading",{name:"Team",exact:true})).toBeVisible();
   await context.close();
+
+  const betaCoach = users.filter(user => user.role === "coach")[1];
+  await page.getByRole("button",{name:"Log out",exact:true}).click();
+  await login(page, betaCoach);
+  await expect(page).toHaveURL(/\/access$/);
+  const testClient = page.getByRole("button", { name: /Open Client view/ });
+  await expect(testClient).toContainText("Test Client 2");
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(testClient).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await testClient.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/client$/);
+  await page.goto("/client/profile");
+  await expect(page.getByRole("heading", { name: "Test Client 2" })).toBeVisible();
+  await expect(page.getByText("82/100", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Switch view", exact: true }).click();
+  await page.getByRole("button", { name: "Open Coach view" }).click();
+  await expect(page).toHaveURL(/\/coach$/);
 });

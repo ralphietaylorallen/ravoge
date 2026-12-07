@@ -4,6 +4,7 @@ import { SessionReportHistory } from "@/components/session-report-history";
 import { ProfileDetailsForm, ProfilePhotoForm } from "@/components/profile-forms";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { requireRole } from "@/lib/auth";
+import { betaClientName } from "@/lib/access-selection";
 import { ProfilePhoto } from "@/components/profile-photo";
 import { clientDayLabel, displayIntakeGoal } from "@/lib/client-display";
 import { getProfileImageUrl } from "@/lib/profile-images";
@@ -24,8 +25,9 @@ export default async function ClientProfilePage() {
   ]);
   const coach = coaches?.[0];
   const coachName = coach?.preferred_name || coach?.full_name;
-  const imageUrl = await getProfileImageUrl(supabase, profile?.avatar_path);
-  const name = profile?.preferred_name || profile?.full_name || "Client";
+  const testName = betaClientName(membership);
+  const imageUrl = testName ? null : await getProfileImageUrl(supabase, profile?.avatar_path);
+  const name = testName ?? (profile?.preferred_name || profile?.full_name || "Client");
   const intake = intakeResult.data;
   const savedDate = intake && localDateInTimeZone(intake.completed_at, organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE);
   const score = session.data?.score_snapshot as SessionScore | undefined;
@@ -62,11 +64,11 @@ export default async function ClientProfilePage() {
           <Link className={styles.scoreLink} href="/client/my-day#sleep">Log sleep</Link>
         </article>
       </section>
-      <details className={`${ui.surface} ${ui.profileSettings}`}>
+      {!testName && <details className={`${ui.surface} ${ui.profileSettings}`}>
         <summary>Edit profile</summary>
         <ProfilePhotoForm imageUrl={imageUrl} name={name} role="client" />
         {profile && <ProfileDetailsForm defaults={profile} role="client" />}
-      </details>
+      </details>}
       <AnnouncementPreferences />
       <SessionReportHistory supabase={supabase} organizationId={membership.organization_id} clientId={userId} role="client"/>
     </div>
