@@ -210,7 +210,10 @@ export async function generateAssistedWorkout(input: GenerationInput, client?: R
       if (quotaExhausted || providerStatus && [400, 401, 403, 404].includes(providerStatus)) break;
     }
   }
-  return { workout: null, reason, ...(repairIssue ? { issue: repairIssue } : {}), providerStatus, quotaExhausted };
+  return {
+    workout: null, reason, ...(repairIssue ? { issue: repairIssue } : {}),
+    ...(providerStatus ? { providerStatus } : {}), ...(quotaExhausted ? { quotaExhausted } : {}),
+  };
 }
 
 export function configuredWorkoutModel() {
