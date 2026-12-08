@@ -80,6 +80,7 @@ end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','e1000000-0000-4000-8000-000000000003',true);
+select public.accept_client_signup_agreements('2026-12-08-v1',true,true);
 select public.accept_organization_enrollment('ravoge-org-a-client-token-000000000001');
 do $$ begin
   if public.accept_organization_enrollment('ravoge-org-a-client-token-000000000001') <> 'client' then
@@ -100,6 +101,7 @@ end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','e1000000-0000-4000-8000-000000000007',true);
+select public.accept_client_signup_agreements('2026-12-08-v1',true,true);
 select public.register_unaffiliated_account_type('client');
 select public.accept_organization_enrollment('ravoge-org-a-client-token-000000000001');
 do $$ begin
@@ -203,6 +205,7 @@ select * from public.create_organization_invitation(
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','e1000000-0000-4000-8000-000000000006',true);
+select public.accept_client_signup_agreements('2026-12-08-v1',true,true);
 select public.accept_organization_enrollment('ravoge-email-enrollment-token-0000000001');
 do $$ begin
   if not exists (

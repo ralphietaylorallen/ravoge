@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 import { createClient } from "@supabase/supabase-js";
 
 test.use({ trace: "off" });
@@ -93,6 +94,7 @@ test("Clients entry sends role-locked Client invitations, signs up once and supp
   await expect(client.getByRole("alert").filter({ hasText: "another account type" })).toBeVisible();
   await expect(client.getByRole("button", { name: "Create account" })).toHaveCount(0);
   await client.goto(signupPath);
+  await acceptClientSignupAgreements(client);
   await expect(client.getByLabel("Email", { exact: true })).toHaveValue(recipient);
   await expect(client.getByLabel("Email", { exact: true })).toHaveAttribute("readonly", "");
   await expect(client.getByRole("link", { name: "Sign in instead", exact: true })).toHaveAttribute("href", /\/login\?enrollment=/);

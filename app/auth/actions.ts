@@ -18,6 +18,7 @@ import { sendInvitationEmail } from "@/lib/invitation-email";
 import { normalizeInvitationEmail, parseInvitationEmails, MAX_BULK_INVITATIONS } from "@/lib/invitation-input";
 import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
 import { createClient } from "@/lib/supabase/server";
+import { acceptedClientAgreements, CLIENT_AGREEMENTS_ERROR, CLIENT_AGREEMENTS_VERSION } from "@/lib/client-agreements";
 import { ACCESS_COOKIE } from "@/lib/access-selection";
 import {
   asString,
@@ -118,6 +119,9 @@ export async function signupAction(
   _state: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  if (role === "client" && !acceptedClientAgreements(formData)) {
+    return { message: CLIENT_AGREEMENTS_ERROR, status: "error" };
+  }
   const fullName = asString(formData.get("fullName"));
   const email = asString(formData.get("email")).toLowerCase();
   const password = asString(formData.get("password"));
@@ -197,7 +201,12 @@ export async function signupAction(
   const { data, error } = await supabase.auth.signUp({
     email,
     options: {
-      data: { full_name: fullName },
+      data: {
+        full_name: fullName,
+        ...(role === "client" ? { ravoge_client_agreements: {
+          version: CLIENT_AGREEMENTS_VERSION, waiver: true, privacy: true,
+        } } : {}),
+      },
       emailRedirectTo: `${origin}/auth/confirm?next=/signup/complete${callbackToken}`,
     },
     password,
@@ -327,11 +336,26 @@ export async function logoutAction() {
 
 export async function completeIdentitySetupAction(
   role: "coach" | "client",
+  formData: FormData,
 ) {
   const { supabase, userId } = await getVerifiedUser();
   if (!userId) redirect("/login");
   const membership = await getActiveMembership(userId, supabase);
   if (membership) redirect(dashboardForRole(membership.role));
+  if (role === "client") {
+    if (!acceptedClientAgreements(formData)) redirect("/signup/identity?status=agreements-required");
+    const { error: agreementError } = await supabase.rpc("accept_client_signup_agreements", {
+      agreement_version: CLIENT_AGREEMENTS_VERSION,
+      waiver: true,
+      privacy: true,
+    });
+    if (agreementError) {
+      logAuthError("client agreement recovery", agreementError);
+      redirect("/signup/identity?status=agreement-save-failed");
+    }
+    const clientRole = await completeSignupProvisioning({}, supabase);
+    if (clientRole) redirect(dashboardForRole(clientRole));
+  }
   const { error } = await supabase.rpc("register_unaffiliated_account_type", {
     intended_type: role,
   });

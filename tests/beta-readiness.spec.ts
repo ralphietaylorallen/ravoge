@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { completeGoalsPage } from "./helpers/intake";
@@ -15,6 +16,7 @@ async function login(page: Page, account: Account, destination: string) {
   await page.getByRole("button", { name: "Login", exact: true }).click(); await expect(page).toHaveURL(new RegExp(`${destination.replaceAll("/", "\\/")}$`), { timeout: 15_000 });
 }
 async function signup(page: Page, name: string, email: string, role: string) {
+  if (role === "client") await acceptClientSignupAgreements(page);
   await page.getByLabel("Full name", { exact: true }).fill(name);
   const emailField = page.getByLabel("Email", { exact: true });
   if (await emailField.isEditable()) await emailField.fill(email);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 
 test("homepage Login routes to the UI-only login page", async ({ page }) => {
   await page.goto("/");
@@ -46,6 +47,21 @@ for (const accountType of [
     await expect(
       page.getByRole("heading", { name: accountType.name, exact: true }),
     ).toBeVisible();
+    if (accountType.name === "Client") {
+      const waiver = page.getByRole("checkbox", { name: /electronically sign the Workout Waiver/ });
+      const privacy = page.getByRole("checkbox", { name: /Client Privacy Notice and agree/ });
+      const next = page.getByRole("button", { name: "Continue to account setup" });
+      await expect(waiver).not.toBeChecked();
+      await expect(privacy).not.toBeChecked();
+      await expect(page.getByLabel("Full name")).toHaveCount(0);
+      await next.click();
+      await expect(page.getByLabel("Full name")).toHaveCount(0);
+      await waiver.check();
+      await next.click();
+      await expect(page.getByLabel("Full name")).toHaveCount(0);
+      await acceptClientSignupAgreements(page);
+      await expect(page.getByLabel("Full name")).toBeFocused();
+    }
     await expect(page.getByLabel("Full name")).toBeVisible();
     if (accountType.field) await expect(page.getByLabel(accountType.field)).toBeVisible();
     await expect(page.getByLabel("Invitation code")).toHaveCount(0);

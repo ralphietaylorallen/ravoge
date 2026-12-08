@@ -710,3 +710,34 @@
   .panel, .stageWide .panel { padding: 1.35rem; }
   .heading, .roleHeading, .installHeading { font-size: 2rem; }
 }
+
+.agreementFields {
+  display: grid;
+  gap: .85rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.agreementFields legend { margin-bottom: .8rem; font-weight: 700; }
+.agreementFields details {
+  padding: .8rem;
+  border: 1px solid #665537;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.agreementFields summary { cursor: pointer; font-weight: 650; }
+.agreementFields details > div, .agreementDocument { line-height: 1.55; overflow-wrap: anywhere; }
+.agreementFields details h2, .agreementDocument h2 { font-size: 1rem; }
+.agreementFields details a, .agreementDocument a { color: #efd08a; text-decoration: underline; }
+.agreementCheck {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+  min-height: 44px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.agreementCheck input { width: 1.15rem; height: 1.15rem; margin: .15rem 0 0; accent-color: #efd08a; }
+.agreementFields :is(summary, input, a):focus-visible { outline: 2px solid #efd08a; outline-offset: 3px; }

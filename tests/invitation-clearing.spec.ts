@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 import { createClient } from "@supabase/supabase-js";
 
 test.use({ trace: "off" });
@@ -73,7 +74,7 @@ test("Owner clears selected invitations, retains audit and memberships, and can 
   expect(confirmation).toContain("Clear 3 email invitations?");
   for (const id of ids) await expect(row(id)).toBeVisible();
   const visitorContext = await browser.newContext(), visitor = await visitorContext.newPage();
-  await visitor.goto(pending.signup); await expect(visitor.getByLabel("Email", { exact: true })).toHaveValue(clientEmail);
+  await visitor.goto(pending.signup); await acceptClientSignupAgreements(visitor); await expect(visitor.getByLabel("Email", { exact: true })).toHaveValue(clientEmail);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Clear email invitations", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "3 email invitations cleared" })).toBeVisible();
@@ -90,7 +91,7 @@ test("Owner clears selected invitations, retains audit and memberships, and can 
   await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toHaveCount(0);
   const fresh = await invite(clientEmail, "client");
   expect(fresh.id).not.toBe(pending.id); expect(fresh.link === pending.link).toBe(false);
-  await visitor.goto(fresh.signup); await expect(visitor.getByLabel("Email", { exact: true })).toHaveValue(clientEmail);
+  await visitor.goto(fresh.signup); await acceptClientSignupAgreements(visitor); await expect(visitor.getByLabel("Email", { exact: true })).toHaveValue(clientEmail);
   await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toBeVisible();
   await page.goto("/owner/team#invitations");
   await page.reload();

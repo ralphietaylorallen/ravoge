@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ModuleKind, transpileModule } from "typescript";
+import * as agreements from "../../lib/client-agreements.ts";
 import { normalizeInvitationEmail, parseInvitationEmails, MAX_BULK_INVITATIONS } from "../../lib/invitation-input.ts";
 
 // Execute the real Server Action, replacing only its Auth/DB/request boundaries.
@@ -25,6 +26,7 @@ function harness(valid = true) {
   };
   const cookies = { get: () => undefined, set: () => {}, delete: () => {} };
   const dependencies: Record<string, unknown> = {
+    "@/lib/client-agreements": agreements,
     "@/lib/access-selection": { ACCESS_COOKIE: "ravoge_view" },
     "node:crypto": { createHash, randomBytes },
     "next/cache": { revalidatePath: () => {} },
@@ -52,6 +54,9 @@ function harness(valid = true) {
   const form = () => {
     const value = new FormData();
     Object.entries({ fullName: "Test Client", email: "client@example.test", password: "SyntheticPassword123", confirmPassword: "SyntheticPassword123", invitationToken: "synthetic-client-token-00000000000000", role: "owner", organizationId: "forged-gym" }).forEach(([key, item]) => value.set(key, item));
+    value.set("clientAgreementsVersion", agreements.CLIENT_AGREEMENTS_VERSION);
+    value.set("acceptClientWaiver", "yes");
+    value.set("acceptClientPrivacy", "yes");
     return value;
   };
   return { signups, rpcCalls, form, signup: exports.signupAction };
@@ -72,7 +77,23 @@ test("Client signup ignores editable role/gym fields and goes directly home afte
   const h = harness();
   await assert.rejects(h.signup("client", {}, h.form()), /redirect:\/client$/);
   assert.equal(h.signups.length, 1);
-  assert.deepEqual((h.signups[0].options as { data: object }).data, { full_name: "Test Client" });
+  assert.deepEqual((h.signups[0].options as { data: object }).data, { full_name: "Test Client", ravoge_client_agreements: { version: agreements.CLIENT_AGREEMENTS_VERSION, waiver: true, privacy: true } });
   const acceptance = h.rpcCalls.find(call => call.name === "accept_organization_enrollment")!;
   assert.deepEqual(Object.keys(acceptance.args), ["enrollment_token"]);
+});
+
+test("client signup rejects missing or stale agreements before reading the invitation or calling Auth", async () => {
+  for (const field of ["acceptClientWaiver", "acceptClientPrivacy", "clientAgreementsVersion"]) {
+    const h = harness();
+    const form = h.form();
+    form.delete(field);
+    assert.equal((await h.signup("client", {}, form)).message, agreements.CLIENT_AGREEMENTS_ERROR);
+    assert.equal(h.signups.length, 0);
+    assert.equal(h.rpcCalls.length, 0);
+  }
+  const h = harness();
+  const stale = h.form();
+  stale.set("clientAgreementsVersion", "older-version");
+  assert.equal((await h.signup("client", {}, stale)).status, "error");
+  assert.equal(h.signups.length, 0);
 });

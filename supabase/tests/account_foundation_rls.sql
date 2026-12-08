@@ -374,6 +374,7 @@ do $$ begin
     raise exception 'A tampered invitation created a membership';
   end if;
 
+  perform public.accept_client_signup_agreements('2026-12-08-v1',true,true);
   if public.accept_organization_invitation('ravoge-valid-test-invitation-token-0001') <> 'client' then
     raise exception 'Invitation did not return its server-controlled role';
   end if;
