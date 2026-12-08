@@ -41,7 +41,7 @@ test("coach finish saves one report and an honest score even when sets are skipp
         from public.workout_assignments where id = $1 and status = 'completed' on conflict do nothing
       $$;
     `);
-    await db.exec(await readFile(new URL("../../supabase/migrations/20261208062800_coach_workout_now_completion.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261208072224_coach_workout_now_completion.sql", import.meta.url), "utf8"));
     const org = "00000000-0000-4000-8000-000000000001", coach = "11111111-1111-4111-8111-111111111111";
     const client = "00000000-0000-4000-8000-000000000003", workout = "00000000-0000-4000-8000-000000000004";
     const empty = "00000000-0000-4000-8000-000000000005", full = "00000000-0000-4000-8000-000000000006";
