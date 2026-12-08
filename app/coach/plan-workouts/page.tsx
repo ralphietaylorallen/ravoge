@@ -66,14 +66,14 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
         {selected && <Link className={workspace.secondaryButton} href={base}>Client Profile</Link>}
       </header>
       {assignments.error || clientError ? <p className={styles.notice} role="alert">Client assignments could not be loaded. Refresh to try again.</p> : <>
-        {!selected && <form method="get" className={workspace.clientPicker} aria-label="Choose a client plan">
+        <form method="get" className={workspace.clientPicker} aria-label="Choose a client plan">
           <input type="hidden" name="date" value={date} />
-          <label className={styles.field}>Client<select name="client" required defaultValue="">
+          <label className={styles.field}>Client<select key={selected?.id ?? ""} name="client" required defaultValue={selected?.id ?? ""}>
             <option value="" disabled>Choose an assigned client</option>
             {options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
           </select></label>
           <button className={workspace.secondaryButton} disabled={!options.length}>View Plan</button>
-        </form>}
+        </form>
         {!selected ? <p className={workspace.muted}>{options.length ? "Choose an assigned client to open their plan." : "Assign a client to yourself before planning workouts."}</p> : <>
           <section className={workspace.agenda} aria-label="Weekly workout plan">
             <div className={styles.sectionHeading}><h2>{selected.name}’s week</h2>

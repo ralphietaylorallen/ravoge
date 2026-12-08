@@ -40,6 +40,7 @@ export type GenerationInput = {
   todayReadiness?: { answers: number[]; hasPain: boolean; coachDecision: string } | null;
   trainingFocus?: TrainingFocus | null;
   knowledgeCatalog?: GenerationInput["references"];
+  requireGymProgramming?: boolean;
   knowledgeCounts?: { total: number; approved: number; eligible: number; referenceEnabled?:number };
   intelligence?: { analysis: TrainingAnalysis; method: "openai" | "rules_fallback"; cacheHit: boolean };
   intakeContext?: IntakeContext;

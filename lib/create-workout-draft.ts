@@ -21,6 +21,7 @@ export async function createGeneratedWorkoutDraft({
   dayOfSession = false,
   organizationId,
   plannedFor,
+  requireGymProgramming = false,
   supabase,
   userId,
 }: {
@@ -29,6 +30,7 @@ export async function createGeneratedWorkoutDraft({
   dayOfSession?: boolean;
   organizationId: string;
   plannedFor?: { date: string; time: string };
+  requireGymProgramming?: boolean;
   supabase: SupabaseClient;
   userId: string;
 }): Promise<GeneratedWorkoutDraftResult> {
@@ -95,6 +97,7 @@ export async function createGeneratedWorkoutDraft({
   ].sort((a, b) => (Date.parse(b.changed_at ?? "") || 0) - (Date.parse(a.changed_at ?? "") || 0)).slice(0, 8);
   const generationInput: GenerationInput = {
     ...input,
+    requireGymProgramming,
     ...(scheduled && !dayOfSession ? { todayReadiness: null } : {}),
     recentSessionContext: sessionContext.data,
     age: ageFromBirthYear(intake.data?.birth_year),
@@ -114,7 +117,7 @@ export async function createGeneratedWorkoutDraft({
   const result = countError || (count ?? 4) > 3
     ? { workout: null, reason: "unavailable" as const, intelligence: undefined }
     : await generateIntelligentWorkout(generationInput);
-  if((input as GenerationInput).intakeContext?.version===2 && !result.workout) {
+  if((requireGymProgramming || (input as GenerationInput).intakeContext?.version===2) && !result.workout) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     if (countError || count === null) return { ok: false, status: 503, message: "Ravoge could not check the recent generation count. Try again shortly." };
     if (count > 3) return { ok: false, status: 429, message: "Wait a minute before trying another workout draft." };
@@ -161,7 +164,7 @@ export async function createGeneratedWorkoutDraft({
       code: /^[A-Z0-9]{5}$/.test(saveError.code ?? "") ? saveError.code : "transport",
     });
     generationIssue = `save:${/^[A-Z0-9]{5}$/.test(saveError.code ?? "") ? saveError.code : "transport"}:${generationSaveIssue(saveError.message)}`;
-    const fallback = requiresReviewedGymRetry(input as GenerationInput) || (input as GenerationInput).knowledgeCounts?.referenceEnabled
+    const fallback = requireGymProgramming || requiresReviewedGymRetry(input as GenerationInput) || (input as GenerationInput).knowledgeCounts?.referenceEnabled
       ? {error:saveError} : await supabase.rpc("complete_pound_prescription", {
       target_prescription_id: data,
       expected_snapshot: input.snapshot,

@@ -20,6 +20,14 @@ function output(input:GenerationInput) {
   return {title:"Individual Coach-review session",rationale:"Adapted reviewed gym structures to the saved goal, restrictions and actual resources.",durationMinutes:40,sourceReferenceKeys:["reference_1"],exercises:rows.map(index=>({exerciseKey:`exercise_${index+1}`,sets:3,reps:index===3?1:input.goal==="muscle_gain"?12:input.goal==="athletic_performance"?6:10,restSeconds:input.goal==="athletic_performance"?120:90,notes:"Coach confirms technique and load.",reason:"Compatible movement adapted to the Client goal and reviewed gym structure.",protocol:{...defaultProtocol(index===3?"time":"reps"),block:index===3?"conditioning":"strength"}}))};
 }
 
+test("coach generation without loaded gym workouts never calls AI for a generic replacement", async () => {
+  const input = { schemaVersion: 2, references: [], requireGymProgramming: true } as unknown as GenerationInput;
+  const sdk = { responses: { create: () => assert.fail("Coach generation must use the gym library") } };
+  const result = await generateIntelligentWorkout(input, sdk as never);
+  assert.equal(result.workout, null);
+  assert.match("blocker" in result ? result.blocker ?? "" : "", /loaded gym workout/);
+});
+
 test("routine generation validates a provider draft without live research and uses saved coach edits in both model requests", async t => {
   t.mock.method(Date, "now", () => Date.parse("2026-12-07T22:00:00Z"));
   const input = context("fat_loss");
@@ -29,6 +37,7 @@ test("routine generation validates a provider draft without live research and us
   reference.segments = [{ key: "row_1", exerciseIds: input.candidates.map(c => c.id) }];
   input.references = [reference];
   input.knowledgeCatalog = [reference];
+  input.requireGymProgramming = true;
   const prior = reference.exercises.slice(0, 3);
   input.coachWorkoutHistory = coachWorkoutHistory([{ status: "draft", original_recommendation: prior, final_prescription: prior,
     coach_draft: { exercises: [{ ...prior[0], reps: 11 }, prior[1], reference.exercises[3]], instructions: "PRIVATE COACH NOTES" } }]);

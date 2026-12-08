@@ -16,7 +16,7 @@ export function CoachClientDirectory({ clients, mode = "profile" }: {
   const query = search.trim().toLocaleLowerCase();
   const matches = clients.filter(client => client.name.toLocaleLowerCase().includes(query));
   return <section className={styles.agenda} aria-label="Assigned clients">
-    <label className={styles.directorySearch}>Find a client
+    <label className={styles.directorySearch}>{mode === "workout" ? "Select a client" : "Find a client"}
       <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" />
     </label>
     {matches.length ? <ul className={styles.directoryList}>{matches.map(client => <li key={client.id}>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { SessionScore } from "@/lib/session-report";
+import { COACH_COMPLETION_SCORE_VERSION, type SessionScore } from "@/lib/session-report";
 import { SessionReportHistory } from "@/components/session-report-history";
 import { ProfileDetailsForm, ProfilePhotoForm } from "@/components/profile-forms";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
@@ -51,7 +51,7 @@ export default async function ClientProfilePage() {
       <section className={styles.clientScores} aria-labelledby="client-scores-heading">
         <h2 id="client-scores-heading">Your scores</h2>
         <article className={styles.metricCard}>
-          <span>Latest workout score</span>
+          <span>{score?.version === COACH_COMPLETION_SCORE_VERSION ? "Latest workout completion score" : "Latest workout score"}</span>
           <strong>{session.error ? "Unavailable" : sessionScore === null ? "No score yet" : `${sessionScore}/100`}</strong>
           {session.data && sessionScore !== null
             ? <Link className={styles.scoreLink} href={`/client/workouts/${session.data.workout_assignment_id}`}>{clientDayLabel(session.data.workout_date, { year: "numeric" })} workout report</Link>

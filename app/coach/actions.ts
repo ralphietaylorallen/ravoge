@@ -559,7 +559,10 @@ export async function approvePrescriptionAction(
     const bookedSessionId=currentDraft.generation_context?.preparedBookingId;
     if(typeof bookedSessionId==="string"&&UUID_PATTERN.test(bookedSessionId))revalidatePath(`/${membership.role}/clients/${clientId}/sessions/${bookedSessionId}`);
     revalidatePath(`/${membership.role}/schedule`);
-    if (membership.role === "coach") revalidatePath("/coach/plan-workouts");
+    if (membership.role === "coach") {
+      revalidatePath("/coach/plan-workouts");
+      revalidatePath("/coach/workout-now");
+    }
     return {status:"success",message:"Draft saved. You can leave and reopen it to edit before the session. Nothing has been assigned yet.",draftRevision:Number(revision)};
   }
   const prepared=Boolean(currentDraft.generation_context?.preparedBookingId)||Number(currentDraft.generation_context?.preparationRevision??0)>0;
@@ -584,11 +587,13 @@ export async function approvePrescriptionAction(
   if (membership.role === "coach") revalidatePath("/coach/plan-workouts");
   revalidatePath("/client");
   revalidatePath("/client/schedule");
-  if (membership.role === "coach" && (plannedSchedule || formData.get("returnToPlan") === "yes")) {
+  if (membership.role === "coach") revalidatePath("/coach/workout-now");
+  if (membership.role === "coach" && formData.get("intent") === "assign" && (plannedSchedule || formData.get("returnToPlan") === "yes" || !bookedSessionId)) {
     redirect(`/coach/plan-workouts?client=${clientId}&date=${scheduledDate}`);
   }
-  if (membership.role === "coach" && formData.get("returnToSession") === "yes" && typeof bookedSessionId === "string" && UUID_PATTERN.test(bookedSessionId)) {
+  if (membership.role === "coach" && formData.get("intent") !== "save-and-open" && formData.get("returnToSession") === "yes" && typeof bookedSessionId === "string" && UUID_PATTERN.test(bookedSessionId)) {
     redirect(`/coach/clients/${clientId}/sessions/${bookedSessionId}?mode=prepare`);
   }
-  redirect(typeof assignedWorkoutId === "string" && UUID_PATTERN.test(assignedWorkoutId) ? `/${membership.role}/clients/${clientId}/workouts/${assignedWorkoutId}` : `/${membership.role}/clients/${clientId}?notice=prescription-assigned`);
+  const quickMode = membership.role === "coach" && formData.get("intent") === "save-and-open" ? "?mode=now" : "";
+  redirect(typeof assignedWorkoutId === "string" && UUID_PATTERN.test(assignedWorkoutId) ? `/${membership.role}/clients/${clientId}/workouts/${assignedWorkoutId}${quickMode}` : `/${membership.role}/clients/${clientId}?notice=prescription-assigned`);
 }

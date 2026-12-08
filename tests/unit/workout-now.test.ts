@@ -42,6 +42,11 @@ function harness({ role = "coach", workouts = [], workout, booking, lookupError 
       },
     },
     "@/lib/training-session": {
+      IntakeReviewRequired: class extends Error {},
+      prepareWithoutDailyCheckin: async (...args: unknown[]) => {
+        calls.push({ name: "skip-readiness", args });
+        if (preparationError) throw new Error("Intake review required");
+      },
       prepareTrainingSession: async (...args: unknown[]) => {
         calls.push({ name: "readiness", args });
         if (preparationError) throw new Error("Client access denied");
@@ -54,7 +59,7 @@ function harness({ role = "coach", workouts = [], workout, booking, lookupError 
   new Function("require", "exports", compiled)((name: string) => { assert.ok(modules[name], name); return modules[name]; }, exports);
   return {
     calls,
-    run: (context: Record<string, string> = {}) => (exports.POST as (request: Request, context: unknown) => Promise<Response>)(
+    run: (context: Record<string, string | boolean> = {}) => (exports.POST as (request: Request, context: unknown) => Promise<Response>)(
       new Request("https://ravoge.com/api/workout", {
         method: "POST", headers: { host: "ravoge.com", origin: "https://ravoge.com", "content-type": "application/json" },
         body: JSON.stringify({ readiness: [4, 4, 4, 4, 4], ...context }),
@@ -79,13 +84,30 @@ test("starting a selected plan saves readiness for that workout and opens it wit
   assert.ok(!h.calls.some(call => call.name === "generate"));
 });
 
-test("unavailable and future plans are rejected before saving readiness", async () => {
-  const missing = harness();
+test("future plans open on demand, while missing and closed workouts are still rejected", async () => {
   const future = harness({ workout: { id: workoutId, status: "assigned", scheduled_date: "2026-11-17", scheduled_time: "08:00:00" } });
-  for (const h of [missing, future]) {
+  assert.equal((await future.run({ workoutId })).status, 200);
+  assert.ok(future.calls.some(call => call.name === "readiness"));
+  const closed = harness({ workout: { id: workoutId, status: "completed", scheduled_date: "2026-11-16", scheduled_time: null } });
+  for (const h of [harness(), closed]) {
     assert.equal((await h.run({ workoutId })).status, 409);
     assert.ok(!h.calls.some(call => ["readiness", "generate"].includes(call.name)));
   }
+});
+
+test("a coach can generate from the gym library with the daily check-in skipped", async () => {
+  const h = harness({ workouts: [{ id: workoutId, status: "assigned", scheduled_time: null }] });
+  const response = await h.run({ workoutNow: true, skipReadiness: true });
+  assert.equal(response.status, 201);
+  assert.deepEqual(h.calls.map(call => call.name), ["skip-readiness", "generate"]);
+  assert.equal((h.calls.at(-1)?.args[0] as { requireGymProgramming: boolean }).requireGymProgramming, true);
+
+  const blocked = harness({ preparationError: true });
+  assert.equal((await blocked.run({ workoutNow: true, skipReadiness: true })).status, 422);
+  assert.ok(!blocked.calls.some(call => call.name === "generate"));
+
+  const owner = harness({ role: "owner" });
+  assert.equal((await owner.run({ workoutNow: true, skipReadiness: true })).status, 400);
 });
 
 test("starting a booked training session keeps the check-in and draft attached to the booking", async () => {

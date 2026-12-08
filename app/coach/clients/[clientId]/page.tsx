@@ -90,9 +90,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const assignedWorkouts=(workouts??[]) as WorkoutAssignment[];
   const nextSessions = (bookings ?? []).filter(booking => Date.parse(booking.ends_at) > now.getTime());
   const runningWorkout = assignedWorkouts.find(workout => workout.status === "in_progress");
-  const todaySession = nextSessions.find(booking => booking.session_type !== "Intake" && localDateInTimeZone(booking.starts_at, timezone) === today);
-  const workoutHref = runningWorkout ? `${basePath}/workouts/${runningWorkout.id}` :
-    todaySession ? `${basePath}/sessions/${todaySession.id}` : `/coach/workout-now?client=${clientId}`;
+  const workoutHref = runningWorkout ? `${basePath}/workouts/${runningWorkout.id}?mode=now` :
+    `/coach/workout-now?client=${clientId}`;
   const contexts=[...(bookings??[]).map(booking=>({id:`booking:${booking.id}`,label:`Session · ${new Date(booking.starts_at).toLocaleString("en-US",{timeZone:booking.timezone})}`})),...assignedWorkouts.filter(workout=>["assigned","in_progress"].includes(workout.status)).map(workout=>({id:`workout:${workout.id}`,label:`${workout.title} · ${workout.scheduled_date}`}))];
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coachProfile?.full_name ?? "Coach"} role="coach">
     <Link className={styles.backLink} href="/coach/clients">← My Clients</Link>

@@ -66,6 +66,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     </section>}
     {bookingId&&preparedBooking&&<p className={styles.notice}>Prepared for <Link href={`/${role}/clients/${clientId}/sessions/${bookingId}`}>{new Date(preparedBooking.starts_at).toLocaleString("en-US",{timeZone:preparedBooking.timezone,dateStyle:"full",timeStyle:"short"})}</Link>. The day-of-session readiness check is still required separately.</p>}
     {prescription.generation_context?.intakeReviewRequired&&<p role="alert">Intake updated. Generate a new workout before assigning.</p>}
+    {role === "coach" && !!snapshot?.references.length && <p className={styles.profileMeta}>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>}
     <details className={styles.operationCard}><summary>Plan details</summary><section className={styles.rationalePanel}><div><span>Objective</span><strong>{prescription.objective}</strong></div><div><span>Duration</span><strong>{prescription.estimated_duration_minutes} minutes</strong></div><div><span>Volume intent</span><strong>{prescription.volume_intent}</strong></div><p>{poundsInText(prescription.rationale)}</p></section>
     <section className={styles.operationCard} aria-label="Generation evidence">
       <h3>Why this draft</h3>
@@ -78,7 +79,9 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
         {snapshot.trainingFocus && <p>Client focus: {TRAINING_FOCUS[snapshot.trainingFocus]}.</p>}
         <p>Equipment: {snapshot.equipment.join(", ").replaceAll("_", " ") || "Bodyweight only"}.</p>
         <p>Restrictions: {snapshot.restrictions.tags.join(", ").replaceAll("_", " ") || "No movement exclusions recorded"}. {snapshot.restrictions.hasInjuries || snapshot.restrictions.hasPain || snapshot.restrictions.hasLimitations ? <Link href={`/${role}/clients/${clientId}?tab=intake`}>Review the client’s recorded injuries, pain and limitations before assigning.</Link> : "Check with the client before training."}</p>
-        {snapshot.references.length ? <p>Gym workouts used: {snapshot.references.map(reference => reference.title).join("; ")}. Adapted to this client, not copied unchanged.</p> : <p>No suitable gym workout was available. This workout uses the general exercise library.</p>}
+        {snapshot.references.length
+          ? role === "owner" && <p>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>
+          : <p>No compatible gym reference was recorded for this draft.</p>}
         <p>Added movements: {((prescription.generation_context?.addedExerciseIds??[]) as string[]).map(id=>exerciseOptions.find(e=>e.id===id)?.name??'approved exercise').join(', ')||'None'}.</p>
         {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment weights are unconfirmed. Confirm any starting load marked for review before assigning.</p>}</>}
     </section>

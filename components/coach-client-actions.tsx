@@ -8,14 +8,9 @@ export function CoachClientActions({ clientId, hasIntake, workoutHref, workoutLa
   const intake = `${client}?tab=intake#intake-evaluation`;
   return <nav id="train-session" aria-label="Client coaching actions" className={styles.clientActions}>
     <div className={styles.actionStrip}>
-      {hasIntake ? <>
-        <Link className={styles.primaryButton} href={workoutHref}>{workoutLabel} <span aria-hidden="true">→</span></Link>
-        <Link className={styles.secondaryButton} href={`/coach/plan-workouts?client=${clientId}`}>Plan</Link>
-        <Link className={styles.secondaryButton} href={intake}>Update Intake</Link>
-      </> : <>
-        <Link className={styles.primaryButton} href={intake}>Fill Out Intake <span aria-hidden="true">→</span></Link>
-        <Link className={styles.secondaryButton} href={`/coach/plan-workouts?client=${clientId}`}>Plan</Link>
-      </>}
+      <Link className={styles.primaryButton} href={workoutHref}>{workoutLabel} <span aria-hidden="true">→</span></Link>
+      <Link className={styles.secondaryButton} href={`/coach/plan-workouts?client=${clientId}`}>Plan</Link>
+      <Link className={styles.secondaryButton} href={intake}>{hasIntake ? "Update Intake" : "Fill Out Intake"}</Link>
       <Link className={styles.secondaryButton} href={`${client}/book`}>Book a Session</Link>
     </div>
   </nav>;

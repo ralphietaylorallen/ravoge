@@ -115,6 +115,10 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
   return selected;
 }
 export async function generateIntelligentWorkout(input:GenerationInput,client?:Client) {
+  if (input.requireGymProgramming && (input.schemaVersion !== 2 || !(input.knowledgeCatalog ?? input.references).length)) {
+    return { workout: null, reason: "invalid_output" as const, intelligence: undefined, method: undefined,
+      blocker: "No loaded gym workout supports this client’s profile yet. Add compatible gym programming or build the workout manually." };
+  }
   if(input.schemaVersion!==2) return {...await generateAssistedWorkout(input,client),intelligence:undefined};
   const sdk=client??(process.env.OPENAI_API_KEY?new OpenAI({maxRetries:0,timeout:input.intakeContext?.version===2?22000:16000}):undefined);
   if(input.intakeContext?.version===2) {
@@ -136,6 +140,10 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   }
   const intelligence=await analyzeTrainingIntent(input,sdk);
   const references=retrieveGymKnowledge(input,intelligence.analysis);
+  if (input.requireGymProgramming && !references.length) {
+    return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined,
+      blocker: "No loaded gym workout fits this client’s goals, restrictions and equipment. Choose a saved workout or build one manually." };
+  }
   if(input.intakeContext?.version===2 && !references.some(r=>r.segments?.some(s=>s.exerciseIds.length))) return {workout:null,reason:"invalid_output" as const,intelligence,method:undefined,blocker:"Gym library gap: no compatible gym-reference segments support this intake. Ask your Owner to add appropriate programming; no workout was assigned."};
   const candidates = referenceCandidates(input, references, intelligence.analysis);
   if (input.evidence?.mode === "reviewed_cache" && candidates.length < 3) {
@@ -143,7 +151,7 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   }
   const prepared = { ...input, candidates, references, intelligence };
   const result=await generateAssistedWorkout(prepared,sdk);
-  if(!result.workout && references.length && input.intakeContext?.version!==2) {
+  if(!result.workout && references.length && input.intakeContext?.version!==2 && !input.requireGymProgramming) {
     const fallback=referenceFallback(prepared);
     if(fallback && !repeatsRecentDraft(fallback,prepared)) return {workout:fallback,model:"deterministic-reference-v1",intelligence,method:"deterministic_reference_fallback" as const,providerIssue:result.reason,reason:undefined};
   }
