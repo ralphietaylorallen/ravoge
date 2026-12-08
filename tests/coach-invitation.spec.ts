@@ -94,7 +94,6 @@ test("Clients entry sends role-locked Client invitations, signs up once and supp
   await expect(client.getByRole("alert").filter({ hasText: "another account type" })).toBeVisible();
   await expect(client.getByRole("button", { name: "Create account" })).toHaveCount(0);
   await client.goto(signupPath);
-  await acceptClientSignupAgreements(client);
   await expect(client.getByLabel("Email", { exact: true })).toHaveValue(recipient);
   await expect(client.getByLabel("Email", { exact: true })).toHaveAttribute("readonly", "");
   await expect(client.getByRole("link", { name: "Sign in instead", exact: true })).toHaveAttribute("href", /\/login\?enrollment=/);
@@ -103,6 +102,9 @@ test("Clients entry sends role-locked Client invitations, signs up once and supp
   await client.getByLabel("Password", { exact: true }).fill(owner.password);
   await client.getByLabel("Confirm password").fill(owner.password);
   await client.getByRole("button", { name: "Create account" }).click();
+  await expect(client.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await expect(client.getByRole("navigation", { name: "client navigation" })).toHaveCount(0);
+  await acceptClientSignupAgreements(client);
   await expect(client).toHaveURL(/\/client$/, { timeout: 25_000 });
   await expect(client.getByRole("navigation", { name: "client navigation" })).toBeVisible();
   for (const denied of ["/owner", "/coach", "/owner/clients/invite"]) {

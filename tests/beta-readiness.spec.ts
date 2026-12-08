@@ -16,13 +16,14 @@ async function login(page: Page, account: Account, destination: string) {
   await page.getByRole("button", { name: "Login", exact: true }).click(); await expect(page).toHaveURL(new RegExp(`${destination.replaceAll("/", "\\/")}$`), { timeout: 15_000 });
 }
 async function signup(page: Page, name: string, email: string, role: string) {
-  if (role === "client") await acceptClientSignupAgreements(page);
   await page.getByLabel("Full name", { exact: true }).fill(name);
   const emailField = page.getByLabel("Email", { exact: true });
   if (await emailField.isEditable()) await emailField.fill(email);
   else expect(await emailField.inputValue() === email).toBe(true);
   await page.getByLabel("Password", { exact: true }).fill(password); await page.getByLabel("Confirm password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Create account" }).click(); await expect(page).toHaveURL(new RegExp(`/${role}$`), { timeout: 15_000 });
+  await page.getByRole("button", { name: "Create account" }).click();
+  if (role === "client") await acceptClientSignupAgreements(page);
+  await expect(page).toHaveURL(new RegExp(`/${role}$`), { timeout: 15_000 });
   await page.reload();
   await expect(page.getByRole("navigation", { name: `${role} navigation` }), await page.locator("body").innerText()).toBeVisible();
 }

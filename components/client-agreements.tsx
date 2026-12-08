@@ -30,12 +30,12 @@ export function ClientPrivacyText() {
   </>;
 }
 
-export function ClientAgreementFields() {
+export function ClientAgreementFields({ showWaiver = false }: { showWaiver?: boolean }) {
   return (
     <fieldset className={styles.agreementFields}>
       <legend>Review and agree</legend>
       <input type="hidden" name="clientAgreementsVersion" value={CLIENT_AGREEMENTS_VERSION} />
-      <details>
+      <details open={showWaiver || undefined}>
         <summary>Workout Waiver and Release of Liability</summary>
         <div><ClientWaiverText /><Link href="/legal/client-waiver" target="_blank" rel="noopener noreferrer">Open a printable copy</Link></div>
       </details>

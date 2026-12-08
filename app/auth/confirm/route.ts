@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { completeSignupProvisioning } from "@/app/auth/actions";
 import { dashboardForRole } from "@/lib/auth";
+import { setSignupCookie, SIGNUP_INVITE_COOKIE } from "@/lib/auth-request";
+import { CLIENT_AGREEMENTS_PATH } from "@/lib/client-agreements";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: NextRequest) {
@@ -22,6 +24,10 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
     return NextResponse.redirect(new URL("/login?status=invalid-callback", request.url));
+  }
+
+  if (next === CLIENT_AGREEMENTS_PATH && invitationToken) {
+    await setSignupCookie(SIGNUP_INVITE_COOKIE, invitationToken);
   }
 
   if (next === "/signup/complete") {

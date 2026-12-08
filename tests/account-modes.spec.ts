@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 test.use({ trace: "off" });
 
 test("one Coach identity creates Client access, switches views and keeps single-role boundaries", async ({ page, browser }, info) => {
@@ -17,6 +18,7 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await login(page, coach); await expect(page).toHaveURL(/\/coach$/);
   await page.getByRole("link", {name:"Switch view",exact:true}).click();
   await page.getByRole("button", {name:"Create my Client profile"}).click();
+  await acceptClientSignupAgreements(page);
   await expect(page).toHaveURL(/\/client\/welcome$/);
   await expect(page.getByText(/Your gym will assign a Coach/)).toBeVisible();
   await page.getByRole("link", {name:"Open Client App",exact:true}).click();
@@ -36,7 +38,30 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await page.keyboard.press("Enter"); await expect(page).toHaveURL(/\/client$/);
 
   const context = await browser.newContext(); const single = await context.newPage();
-  await login(single,client); await expect(single).toHaveURL(/\/client$/);
+  await login(single,client);
+  await expect(single.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await single.goto("/launch");
+  await expect(single.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await single.goto("/client/profile");
+  await expect(single.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  const waiver = single.getByRole("checkbox", { name: /electronically sign the Workout Waiver/ });
+  const privacy = single.getByRole("checkbox", { name: /Client Privacy Notice and agree/ });
+  await expect(waiver).not.toBeChecked();
+  await expect(privacy).not.toBeChecked();
+  await expect(single.getByText(/you may be waiving your legal right to a jury trial/i)).toBeVisible();
+  await expect(single.getByRole("navigation", { name: "client navigation" })).toHaveCount(0);
+  for (const width of [390, 820, 1440]) {
+    await single.setViewportSize({ width, height: 900 });
+    expect(await single.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await waiver.focus();
+  await waiver.press("Space");
+  await single.getByRole("button", { name: "Sign and continue" }).click();
+  await expect(single.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await acceptClientSignupAgreements(single);
+  await expect(single).toHaveURL(/\/client$/);
+  await single.goto("/launch");
+  await expect(single).toHaveURL(/\/client$/);
   await single.goto("/coach"); await expect(single).toHaveURL(/\/client$/);
   await single.getByRole("link",{name:"Switch view",exact:true}).click();
   await expect(single.getByRole("button",{name:/Coach approval required/})).toBeDisabled();
@@ -61,6 +86,7 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await page.setViewportSize({ width: 390, height: 844 });
   await testClient.focus();
   await page.keyboard.press("Enter");
+  await acceptClientSignupAgreements(page);
   await expect(page).toHaveURL(/\/client$/);
   await page.goto("/client/profile");
   await expect(page.getByRole("heading", { name: "Test Client 2" })).toBeVisible();
@@ -68,4 +94,21 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await page.getByRole("link", { name: "Switch view", exact: true }).click();
   await page.getByRole("button", { name: "Open Coach view" }).click();
   await expect(page).toHaveURL(/\/coach$/);
+
+  const newContext = await browser.newContext();
+  const newClient = await newContext.newPage();
+  await newClient.goto("/signup/client");
+  await expect(newClient.getByRole("checkbox")).toHaveCount(0);
+  await newClient.getByLabel("Full name").fill("New Client Signing QA");
+  await newClient.getByLabel("Email", { exact: true }).fill(process.env.BETA_QA_NEW_CLIENT_EMAIL!);
+  await newClient.getByLabel("Password", { exact: true }).fill(client.password);
+  await newClient.getByLabel("Confirm password").fill(client.password);
+  await newClient.getByRole("button", { name: "Create account" }).click();
+  await expect(newClient.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await expect(newClient.getByRole("checkbox")).toHaveCount(2);
+  await newClient.goto("/launch");
+  await expect(newClient.getByRole("heading", { name: "Review and sign" })).toBeVisible();
+  await acceptClientSignupAgreements(newClient);
+  await expect(newClient).toHaveURL(/\/client\/onboarding$/);
+  await newContext.close();
 });

@@ -21,6 +21,7 @@ async function completeSignup(page: Page, role: "owner" | "coach" | "client", em
   await page.getByLabel("Password", { exact: true }).fill(password!);
   await page.getByLabel("Confirm password").fill(password!);
   await page.getByRole("button", { name: "Create account" }).click();
+  if (role === "client") await acceptClientSignupAgreements(page);
 }
 
 async function login(page: Page, email: string, destination: RegExp) {
@@ -122,7 +123,6 @@ test.describe("hosted production-stabilization flow", () => {
     const newClientInvite = await createInvite(coach, "client", credentials!.newClient.email, "coach");
     await newClient.goto(newClientInvite);
     await newClient.getByRole("link", { name: "Accept Client invitation" }).click();
-    await acceptClientSignupAgreements(newClient);
     await expect(newClient.getByLabel("Email")).toHaveValue(credentials!.newClient.email);
     await expect(newClient.getByLabel("Email")).toHaveAttribute("readonly", "");
     await expect(newClient.getByLabel("Invitation code")).toHaveCount(0);
@@ -130,10 +130,9 @@ test.describe("hosted production-stabilization flow", () => {
     await newClient.getByLabel("Password", { exact: true }).fill(password!);
     await newClient.getByLabel("Confirm password").fill(password!);
     await newClient.getByRole("button", { name: "Create account" }).click();
-    await expect(newClient).toHaveURL(/\/client\/welcome$/);
-    await expect(newClient.getByRole("heading", { name: `Stability Gym ${prefix}` })).toBeVisible();
-    await expect(newClient.getByText("Coach: Coach Self")).toBeVisible();
-    await expect(newClient.getByRole("link", { name: "Open Client App" })).toHaveAttribute("href", "/client");
+    await acceptClientSignupAgreements(newClient);
+    await expect(newClient).toHaveURL(/\/client$/);
+    await expect(newClient.getByRole("navigation", { name: "client navigation" })).toBeVisible();
 
     const newCoachInvite = await createInvite(owner, "coach", credentials!.invitedCoach.email);
     await invitedCoach.goto(newCoachInvite);

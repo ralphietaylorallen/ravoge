@@ -8,7 +8,9 @@ import { redirect } from "next/navigation";
 
 import {
   dashboardForRole,
+  getAccountType,
   getActiveMembership,
+  getClientAgreementStatus,
   getVerifiedUser,
   onboardingForRole,
   type AccountRole,
@@ -16,17 +18,17 @@ import {
 } from "@/lib/auth";
 import { sendInvitationEmail } from "@/lib/invitation-email";
 import { normalizeInvitationEmail, parseInvitationEmails, MAX_BULK_INVITATIONS } from "@/lib/invitation-input";
-import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
+import { getEnrollmentHandoff } from "@/lib/enrollment";
 import { createClient } from "@/lib/supabase/server";
-import { acceptedClientAgreements, CLIENT_AGREEMENTS_ERROR, CLIENT_AGREEMENTS_VERSION } from "@/lib/client-agreements";
+import { acceptedClientAgreements, CLIENT_AGREEMENTS_PATH, CLIENT_AGREEMENTS_VERSION } from "@/lib/client-agreements";
 import { ACCESS_COOKIE } from "@/lib/access-selection";
 import {
   asString,
   clearSignupCookies,
   logAuthError,
   setSignupCookie,
+  SIGNUP_CLIENT_COOKIE,
   SIGNUP_INVITE_COOKIE,
-  SIGNUP_ORGANIZATION_COOKIE,
   SIGNUP_OWNER_TOKEN_COOKIE,
 } from "@/lib/auth-request";
 
@@ -119,9 +121,6 @@ export async function signupAction(
   _state: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  if (role === "client" && !acceptedClientAgreements(formData)) {
-    return { message: CLIENT_AGREEMENTS_ERROR, status: "error" };
-  }
   const fullName = asString(formData.get("fullName"));
   const email = asString(formData.get("email")).toLowerCase();
   const password = asString(formData.get("password"));
@@ -198,16 +197,12 @@ export async function signupAction(
     : ownerSignupToken
       ? `&owner=${encodeURIComponent(ownerSignupToken)}`
       : "";
+  const callbackNext = role === "client" ? CLIENT_AGREEMENTS_PATH : "/signup/complete";
   const { data, error } = await supabase.auth.signUp({
     email,
     options: {
-      data: {
-        full_name: fullName,
-        ...(role === "client" ? { ravoge_client_agreements: {
-          version: CLIENT_AGREEMENTS_VERSION, waiver: true, privacy: true,
-        } } : {}),
-      },
-      emailRedirectTo: `${origin}/auth/confirm?next=/signup/complete${callbackToken}`,
+      data: { full_name: fullName },
+      emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(callbackNext)}${callbackToken}`,
     },
     password,
   });
@@ -215,6 +210,14 @@ export async function signupAction(
   if (error) {
     logAuthError("account signup", error);
     return { message: signupErrorMessage(error), status: "error" };
+  }
+  if (role === "client" && data.user) {
+    await setSignupCookie(SIGNUP_CLIENT_COOKIE, data.user.id);
+    if (data.session) redirect(CLIENT_AGREEMENTS_PATH);
+    return {
+      message: "Check your email for a confirmation link, or sign in if you already have an account.",
+      status: "success",
+    };
   }
   if (!data.session || !data.user) {
     return {
@@ -320,6 +323,9 @@ export async function updatePasswordAction(
     logAuthError("password update", error);
     return { message: "Ravoge could not update the password right now.", status: "error" };
   }
+  if (await getAccountType(userId, supabase) === "client" && await getClientAgreementStatus(supabase) !== "accepted") {
+    redirect(CLIENT_AGREEMENTS_PATH);
+  }
   return { message: "Password updated. You can continue to Ravoge.", status: "success" };
 }
 
@@ -327,9 +333,7 @@ export async function logoutAction() {
   (await cookies()).delete(ACCESS_COOKIE);
   const supabase = await createClient();
   await supabase.auth.signOut({ scope: "local" });
-  await clearEnrollmentHandoff();
-  const cookieStore = await cookies();
-  for (const name of [SIGNUP_INVITE_COOKIE, SIGNUP_OWNER_TOKEN_COOKIE, SIGNUP_ORGANIZATION_COOKIE]) cookieStore.delete(name);
+  await clearSignupCookies();
   revalidatePath("/", "layout");
   redirect("/login");
 }
@@ -341,9 +345,13 @@ export async function completeIdentitySetupAction(
   const { supabase, userId } = await getVerifiedUser();
   if (!userId) redirect("/login");
   const membership = await getActiveMembership(userId, supabase);
-  if (membership) redirect(dashboardForRole(membership.role));
+  if (membership && (role !== "client" || membership.role !== "client")) {
+    redirect(dashboardForRole(membership.role));
+  }
   if (role === "client") {
-    if (!acceptedClientAgreements(formData)) redirect("/signup/identity?status=agreements-required");
+    const needsWelcome = formData.get("welcome") === "1";
+    const welcomeQuery = needsWelcome ? "&welcome=1" : "";
+    if (!acceptedClientAgreements(formData)) redirect(`${CLIENT_AGREEMENTS_PATH}${welcomeQuery}`);
     const { error: agreementError } = await supabase.rpc("accept_client_signup_agreements", {
       agreement_version: CLIENT_AGREEMENTS_VERSION,
       waiver: true,
@@ -351,8 +359,9 @@ export async function completeIdentitySetupAction(
     });
     if (agreementError) {
       logAuthError("client agreement recovery", agreementError);
-      redirect("/signup/identity?status=agreement-save-failed");
+      redirect(`/signup/identity?status=agreement-save-failed${welcomeQuery}`);
     }
+    if (membership) redirect(needsWelcome ? "/client/welcome" : dashboardForRole(membership.role));
     const clientRole = await completeSignupProvisioning({}, supabase);
     if (clientRole) redirect(dashboardForRole(clientRole));
   }
@@ -363,6 +372,7 @@ export async function completeIdentitySetupAction(
     logAuthError("identity recovery setup", error);
     redirect("/signup?status=identity-setup-failed");
   }
+  if (role === "client") await clearSignupCookies();
   redirect(onboardingForRole(role));
 }
 

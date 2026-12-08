@@ -3,7 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ACCESS_COOKIE, parseAccessSelection } from "@/lib/access-selection";
-import { dashboardForRole, getActiveMemberships, getVerifiedUser } from "@/lib/auth";
+import { dashboardForRole, getActiveMemberships, getClientAgreementStatus, getVerifiedUser } from "@/lib/auth";
+import { CLIENT_AGREEMENTS_PATH } from "@/lib/client-agreements";
 
 export async function switchViewAction(form: FormData) {
   const { supabase, userId } = await getVerifiedUser();
@@ -31,5 +32,8 @@ export async function createMyClientProfileAction(form: FormData) {
   (await cookies()).set(ACCESS_COOKIE, `${organizationId}:client`, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 30 * 86400,
   });
+  if (await getClientAgreementStatus(supabase) !== "accepted") {
+    redirect(`${CLIENT_AGREEMENTS_PATH}&welcome=1`);
+  }
   redirect("/client/welcome");
 }

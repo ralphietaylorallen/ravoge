@@ -28,6 +28,7 @@ test("client agreement receipts are atomic, private, and required for new Client
     `);
     await db.query("insert into auth.users(id,created_at) values ($1,now()-interval '1 day')", [existing]);
     await db.exec(readFileSync(new URL("../../supabase/migrations/20261208161000_client_signup_agreements.sql", import.meta.url), "utf8"));
+    await db.exec(readFileSync(new URL("../../supabase/migrations/20261208174054_check_client_signup_agreements.sql", import.meta.url), "utf8"));
     function metadata(version: string) {
       return JSON.stringify({ ravoge_client_agreements: { version, waiver: true, privacy: true } });
     }
@@ -44,21 +45,28 @@ test("client agreement receipts are atomic, private, and required for new Client
     await db.exec("set role authenticated");
     const actor = (id: string) => db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
     const initialize = (id: string) => db.query("update public.profiles set account_type='client' where id=$1", [id]);
+    const hasSigned = async () => (await db.query<{ signed: boolean }>("select public.has_current_client_signup_agreements() as signed")).rows[0]?.signed;
     await actor(missing);
+    assert.equal(await hasSigned(), false);
     await assert.rejects(initialize(missing), { code: "RV001" });
     await assert.rejects(db.query("select public.accept_client_signup_agreements($1,true,false)", [CLIENT_AGREEMENTS_VERSION]), { code: "22023" });
     await db.query("select public.accept_client_signup_agreements($1,true,true)", [CLIENT_AGREEMENTS_VERSION]);
+    assert.equal(await hasSigned(), true);
     await initialize(missing);
     await assert.rejects(db.query("select * from private.client_signup_agreement_receipts"), { code: "42501" });
     await actor(accepted);
+    assert.equal(await hasSigned(), true);
     await initialize(accepted);
     await db.query("select public.accept_client_signup_agreements($1,true,true)", [CLIENT_AGREEMENTS_VERSION]);
     await actor(existing);
     await initialize(existing);
+    assert.equal(await hasSigned(), false, "An older Client must sign on first app access");
+    await db.query("select public.accept_client_signup_agreements($1,true,true)", [CLIENT_AGREEMENTS_VERSION]);
+    assert.equal(await hasSigned(), true);
     await db.exec("reset role");
     const finalReceipt = (await db.query<{ accepted_at: Date }>("select accepted_at from private.client_signup_agreement_receipts where user_id=$1", [accepted])).rows[0];
     assert.equal(finalReceipt.accepted_at.toISOString(), firstReceipt.accepted_at.toISOString());
-    assert.equal((await db.query("select user_id from private.client_signup_agreement_receipts")).rows.length, 2);
+    assert.equal((await db.query("select user_id from private.client_signup_agreement_receipts")).rows.length, 3);
   } finally {
     await db.close();
   }
