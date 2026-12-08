@@ -10,12 +10,12 @@ const gymName = `Ravoge Enrollment E2E ${runId}`;
 async function createAccount(page: import("@playwright/test").Page, role: "coach" | "client", email: string) {
   await expect(page).toHaveURL(new RegExp(`/signup/${role}\\?enrollment=[A-Za-z0-9_-]{43}$`));
   await expect(page.getByRole("heading", { name: `Join ${gymName}` })).toBeVisible();
-  if (role === "client") await acceptClientSignupAgreements(page);
   await page.getByLabel("Full name").fill(`Enrollment ${role} ${runId}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
+  if (role === "client") await acceptClientSignupAgreements(page);
   await expect.poll(
     () => new URL(page.url()).pathname,
     { timeout: 20_000 },

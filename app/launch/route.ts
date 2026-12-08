@@ -1,7 +1,9 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-import { dashboardForRole, getActiveMembership } from "@/lib/auth";
+import { dashboardForRole, getAccountType, getActiveMembership, onboardingForRole } from "@/lib/auth";
+import { setSignupCookie, SIGNUP_CLIENT_COOKIE, SIGNUP_INVITE_COOKIE } from "@/lib/auth-request";
+import { CLIENT_AGREEMENTS_PATH } from "@/lib/client-agreements";
 import { ENROLLMENT_HANDOFF_COOKIE, getEnrollmentHandoff } from "@/lib/enrollment";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,6 +14,12 @@ function redirectResponse(request: NextRequest, destination: string, consume = f
   response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   if (consume) response.cookies.delete(ENROLLMENT_HANDOFF_COOKIE);
   return response;
+}
+
+async function continueEnrollmentAfterSigning(request: NextRequest, token: string, userId: string) {
+  await setSignupCookie(SIGNUP_INVITE_COOKIE, token);
+  await setSignupCookie(SIGNUP_CLIENT_COOKIE, userId);
+  return redirectResponse(request, CLIENT_AGREEMENTS_PATH, true);
 }
 
 export async function GET(request: NextRequest) {
@@ -29,6 +37,7 @@ export async function GET(request: NextRequest) {
       const { error } = await supabase.rpc("accept_organization_enrollment", {
         enrollment_token: queryToken,
       });
+      if (error?.code === "RV001") return continueEnrollmentAfterSigning(request, queryToken, data.user.id);
       if (error) {
         return redirectResponse(
           request,
@@ -69,7 +78,15 @@ export async function GET(request: NextRequest) {
       : redirectResponse(request, `${dashboardForRole(membership.role)}?from=enrollment`, true);
   }
   if (membership) return redirectResponse(request, dashboardForRole(membership.role), true);
-  if (!handoff) return redirectResponse(request, "/login", true);
+  if (!handoff) {
+    if (data.user && request.cookies.get(SIGNUP_CLIENT_COOKIE)?.value === data.user.id) {
+      return redirectResponse(request, CLIENT_AGREEMENTS_PATH, true);
+    }
+    if (data.user && await getAccountType(data.user.id, supabase) === "client") {
+      return redirectResponse(request, onboardingForRole("client"), true);
+    }
+    return redirectResponse(request, "/login", true);
+  }
   if (!data.user) {
     return redirectResponse(
       request,
@@ -80,6 +97,7 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.rpc("accept_organization_enrollment", {
     enrollment_token: handoff.token,
   });
+  if (error?.code === "RV001") return continueEnrollmentAfterSigning(request, handoff.token, data.user.id);
   if (error) {
     return redirectResponse(
       request,

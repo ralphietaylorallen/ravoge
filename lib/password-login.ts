@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 
 import { ACCESS_COOKIE } from "@/lib/access-selection";
 import { dashboardForRole, getAccountType, getMembershipSelection, onboardingForRole } from "@/lib/auth";
-import { asString, clearSignupCookies, logAuthError, setSignupCookie, SIGNUP_INVITE_COOKIE, SIGNUP_OWNER_TOKEN_COOKIE } from "@/lib/auth-request";
+import { asString, clearSignupCookies, logAuthError, setSignupCookie, SIGNUP_CLIENT_COOKIE, SIGNUP_INVITE_COOKIE, SIGNUP_OWNER_TOKEN_COOKIE } from "@/lib/auth-request";
+import { CLIENT_AGREEMENTS_PATH } from "@/lib/client-agreements";
 import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
 import type { LoginError } from "@/lib/login-form";
 import { createClient } from "@/lib/supabase/server";
@@ -35,7 +36,8 @@ export async function authenticateWithPassword(formData: FormData): Promise<Pass
     );
     if (invitationError?.code === "RV001") {
       await setSignupCookie(SIGNUP_INVITE_COOKIE, invitationToken);
-      return { destination: "/signup/identity?status=agreements-required" };
+      await setSignupCookie(SIGNUP_CLIENT_COOKIE, data.user.id);
+      return { destination: CLIENT_AGREEMENTS_PATH };
     }
     if (invitationError) {
       logAuthError("existing-user invitation acceptance", invitationError);
@@ -56,6 +58,9 @@ export async function authenticateWithPassword(formData: FormData): Promise<Pass
   }
 
   const cookieStore = await cookies();
+  if (cookieStore.get(SIGNUP_CLIENT_COOKIE)?.value === data.user.id) {
+    return { destination: CLIENT_AGREEMENTS_PATH };
+  }
   const ownerSignupToken = cookieStore.get(SIGNUP_OWNER_TOKEN_COOKIE)?.value;
   if (ownerSignupToken) {
     const { error: ownerError } = await supabase.rpc("complete_owner_signup", {

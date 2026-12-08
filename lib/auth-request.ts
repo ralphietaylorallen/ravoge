@@ -6,6 +6,7 @@ import { clearEnrollmentHandoff } from "@/lib/enrollment";
 export const SIGNUP_INVITE_COOKIE = "ravoge_signup_invite";
 export const SIGNUP_OWNER_TOKEN_COOKIE = "ravoge_signup_owner_token";
 export const SIGNUP_ORGANIZATION_COOKIE = "ravoge_signup_organization";
+export const SIGNUP_CLIENT_COOKIE = "ravoge_signup_client";
 
 export function asString(value: FormDataEntryValue | null) {
   return typeof value === "string" ? value.trim() : "";
@@ -34,5 +35,6 @@ export async function clearSignupCookies() {
   cookieStore.delete(SIGNUP_INVITE_COOKIE);
   cookieStore.delete(SIGNUP_OWNER_TOKEN_COOKIE);
   cookieStore.delete(SIGNUP_ORGANIZATION_COOKIE);
+  cookieStore.delete(SIGNUP_CLIENT_COOKIE);
   await clearEnrollmentHandoff();
 }

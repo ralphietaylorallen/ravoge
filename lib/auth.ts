@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { ACCESS_COOKIE, parseAccessSelection, selectAuthorizedMembership, type AuthorizedMembership } from "@/lib/access-selection";
+import { CLIENT_AGREEMENTS_PATH } from "@/lib/client-agreements";
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -65,6 +66,18 @@ export async function getAccountType(
 export const onboardingForRole = (role: Extract<AccountRole, "coach" | "client">) =>
   `/${role}/onboarding`;
 
+export async function getClientAgreementStatus(supabase: SupabaseClient) {
+  const { data, error } = await supabase.rpc("has_current_client_signup_agreements");
+  if (error || typeof data !== "boolean") return "unavailable";
+  return data ? "accepted" : "required";
+}
+
+async function requireClientAgreements(role: AccountRole, supabase: SupabaseClient) {
+  if (role === "client" && await getClientAgreementStatus(supabase) !== "accepted") {
+    redirect(CLIENT_AGREEMENTS_PATH);
+  }
+}
+
 export async function requireRole(expectedRole: AccountRole) {
   const { supabase, userId } = await getVerifiedUser();
   if (!userId) redirect(`/login?next=/${expectedRole}`);
@@ -81,6 +94,7 @@ export async function requireRole(expectedRole: AccountRole) {
   if (membership.role !== expectedRole) {
     redirect(dashboardForRole(membership.role));
   }
+  await requireClientAgreements(membership.role, supabase);
 
   return { membership, supabase, userId };
 }
@@ -101,6 +115,7 @@ export async function requireUnaffiliatedRole(
     }
     redirect("/signup");
   }
+  await requireClientAgreements(accountType, supabase);
 
   return { accountType, supabase, userId };
 }

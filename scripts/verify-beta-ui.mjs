@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { CLIENT_AGREEMENTS_VERSION } from "../lib/client-agreements.ts";
 const project = "kqdnljafaiohlijbgfld";
 const local = process.env.SUPABASE_DB_TARGET === "local";
 if (process.env.RAVOGE_COACH_UI_QA === "yes" && !local) throw new Error("Coach UI fixtures require isolated local Supabase; hosted targets are forbidden.");
@@ -40,6 +41,13 @@ const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: apiUrl, NEXT_PUBLIC_SUPA
   BETA_QA_USERS: JSON.stringify(users), BETA_QA_PASSWORD: password, BETA_QA_NEW_COACH_EMAIL: newCoachEmail, BETA_QA_NEW_CLIENT_EMAIL: newClientEmail, BETA_QA_EXPIRED_INVITE_EMAIL: expiredInviteEmail };
 mkdirSync(".temp", { recursive: true });
 writeFileSync(".temp/beta-qa-state.json", JSON.stringify({ organizationId: org, prefix, userIds: users.map(user => user.id) }));
+function signupMetadata(user) {
+  const metadata = { full_name: user.name };
+  if (user.role === "existing_client" || (user.role === "client" && env.RAVOGE_ACCESS_MODES_QA !== "yes")) {
+    metadata.ravoge_client_agreements = { version: CLIENT_AGREEMENTS_VERSION, waiver: true, privacy: true };
+  }
+  return JSON.stringify(metadata);
+}
 function sql(query) {
   const file = ".temp/beta-qa.sql";
   writeFileSync(file, query);
@@ -55,7 +63,7 @@ try {
   console.log("Preparing this run’s isolated Ravoge QA identities and organization.");
   sql(`begin;
     ${users.map(user => `insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,confirmation_token,recovery_token,email_change,email_change_token_new,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
-      values('${user.id}','00000000-0000-0000-0000-000000000000','authenticated','authenticated','${user.email}',crypt('${password}',gen_salt('bf')),now(),'','','','','{"provider":"email","providers":["email"]}',jsonb_build_object('full_name','${user.name}'),now(),now());
+      values('${user.id}','00000000-0000-0000-0000-000000000000','authenticated','authenticated','${user.email}',crypt('${password}',gen_salt('bf')),now(),'','','','','{"provider":"email","providers":["email"]}','${signupMetadata(user)}',now(),now());
       insert into auth.identities(id,user_id,provider_id,identity_data,provider,created_at,updated_at) values(gen_random_uuid(),'${user.id}','${user.id}',jsonb_build_object('sub','${user.id}','email','${user.email}','email_verified',true),'email',now(),now());`).join("\n")}
     insert into public.organizations(id,name,timezone) values('${org}','Ravoge Beta Verification ${run}','UTC');
     update public.organization_preworkout_questions set question_text='QA session question '||position where organization_id='${org}';
@@ -63,7 +71,7 @@ try {
     ${env.RAVOGE_ACCESS_MODES_QA === "yes" ? `update public.organization_memberships set client_access_status='active',beta_client_number=2,beta_client_expires_at=now()+interval '504 hours' where organization_id='${org}' and user_id='${users[4].id}';
     insert into public.client_sleep_scores(organization_id,client_user_id,log_date,score) values('${org}','${users[4].id}',current_date,82);` : ""}
     ${users.filter(user => user.role === "client").map(user => `insert into public.coach_client_assignments(organization_id,coach_user_id,client_user_id) values('${org}','${users[3].id}','${user.id}');`).join("\n")}
-    ${users.filter(user => ["invited_coach", "existing_client"].includes(user.role)).map(user => `select set_config('request.jwt.claim.sub','${user.id}',true); ${user.role === "existing_client" ? "select public.accept_client_signup_agreements('2026-12-08-v1',true,true);" : ""} select public.register_unaffiliated_account_type('${user.role === "invited_coach" ? "coach" : "client"}');`).join("\n")}
+    ${users.filter(user => ["invited_coach", "existing_client"].includes(user.role)).map(user => `select set_config('request.jwt.claim.sub','${user.id}',true); select public.register_unaffiliated_account_type('${user.role === "invited_coach" ? "coach" : "client"}');`).join("\n")}
     ${env.RAVOGE_INVITATION_CLEAR_QA === "yes" ? `insert into public.organization_invitations(organization_id,invited_by,email,role,token_hash,created_at,expires_at) values('${org}','${users[0].id}','${expiredInviteEmail}','client',encode(extensions.digest('${randomBytes(32).toString("hex")}','sha256'),'hex'),now()-interval '2 days',now()-interval '1 day');` : ""}
     ${env.RAVOGE_MEMBER_REMOVE_QA === "yes" ? `insert into public.bookings(organization_id,coach_user_id,client_user_id,starts_at,ends_at,timezone,blocked_span,booked_by) values('${org}','${users[3].id}','${users.at(-1).id}',now()+interval '3 days',now()+interval '3 days 1 hour','UTC',tstzrange(now(),now()+interval '1 hour'),'${users[0].id}');` : ""}
     ${env.RAVOGE_CLIENT_LOG_QA === "yes" ? `insert into public.workout_assignments(id,organization_id,coach_user_id,client_user_id,title,scheduled_date,status,completed_at) values('${logWorkout}','${org}','${users[3].id}','${users.at(-1).id}','Completed logging QA session','${logDate}','completed','${logDate}T23:30:00Z');
