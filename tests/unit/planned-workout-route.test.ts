@@ -5,11 +5,11 @@ import ts from "typescript";
 import { validLocalDate } from "../../lib/coach-availability.ts";
 
 const clientId = "fe000000-0000-4000-8000-000000000003";
-function harness({ role = "coach", needsSafetyReview = false, workoutId }: { role?: string; needsSafetyReview?: boolean; workoutId?: string } = {}) {
+function harness({ role = "coach", workoutId, generationFailure }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean } } = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
   const supabase = { async rpc(name: string, args: unknown) {
     calls.push({ name, args: [args] });
-    return { data: name === "get_workout_generation_readiness" ? { needsSafetyReview, intakeId: "saved-intake" } : null, error: null };
+    return { data: null, error: null };
   } };
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown, options: { status: number }) => Response.json(body, options) } },
@@ -17,6 +17,7 @@ function harness({ role = "coach", needsSafetyReview = false, workoutId }: { rol
     "@/lib/coach-availability": { validLocalDate },
     "@/lib/create-workout-draft": { async createGeneratedWorkoutDraft(args: unknown) {
       calls.push({ name: "generate", args: [args] });
+      if (generationFailure) return { ok: false, message: "Generation failed", ...generationFailure };
       return { ok: true, prescriptionId: "draft", workoutId, generationIssue: "" };
     } },
   };
@@ -44,14 +45,17 @@ test("Plan generates for the selected client, date and time and returns to sched
   assert.ok(!h.calls.some(call => call.name.includes("training_readiness")));
 });
 
-test("Plan reopens an existing workout and requires an explicit updated intake review", async () => {
+test("Plan reopens an existing workout and falls back to a saved-source preview for programming failures", async () => {
   const existing = harness({ workoutId: "existing" });
   assert.equal((await (await existing.run()).json()).url, `/coach/clients/${clientId}/workouts/existing`);
-  const h = harness({ needsSafetyReview: true });
-  assert.equal((await h.run()).status, 422);
-  assert.ok(!h.calls.some(call => call.name === "generate"));
-  assert.equal((await h.run({ date: "2027-01-05", time: "09:30", intakeReviewed: true })).status, 201);
-  assert.ok(h.calls.some(call => call.name === "confirm_intake_generation_safety"));
+  for (const status of [409, 429, 503]) {
+    const h = harness({ generationFailure: { status, canUseSavedWorkout: true } });
+    const response = await h.run();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).url, `/coach/plan-workouts?client=${clientId}&date=2027-01-05&time=09%3A30&edit=saved#workout-editor`);
+    assert.deepEqual(h.calls.map(call => call.name), ["generate"]);
+  }
+  assert.equal((await harness({ generationFailure: { status: 409 } }).run()).status, 409);
 });
 
 test("Plan rejects other roles, foreign origins and invalid dates or times before generation", async () => {

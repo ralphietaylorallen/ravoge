@@ -23,15 +23,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   if (typeof body?.date !== "string" || !validLocalDate(body.date) || typeof body?.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
     return reply({ error: "Choose a valid date and time." }, 400);
   }
-  const { data: readiness, error: readinessError } = await supabase.rpc("get_workout_generation_readiness", { target_client_user_id: clientId });
-  if (readinessError) return reply({ error: "The client’s intake could not be loaded. Reopen their profile and try again." }, 422);
-  if (readiness?.needsSafetyReview) {
-    if (body.intakeReviewed !== true) return reply({ error: "Review the client’s updated intake before generating.", requiresIntakeReview: true }, 422);
-    const { error } = await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: readiness.intakeId });
-    if (error) return reply({ error: "The intake review could not be saved. Reopen the client’s intake and try again." }, 422);
-  }
   const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
-  if (!result.ok) return reply({ error: result.message }, result.status);
+  if (!result.ok) {
+    if (!result.canUseSavedWorkout) return reply({ error: result.message }, result.status);
+    const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved" });
+    return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
+  }
   const base = `/coach/clients/${clientId}`;
   const query = new URLSearchParams({ mode: "plan" });
   if (result.generationIssue) query.set("generationIssue", result.generationIssue);

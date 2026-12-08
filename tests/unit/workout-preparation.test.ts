@@ -4,7 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import { savedWorkoutPreparation } from "../../lib/workout-preparation.ts";
 
-function generationHarness(initial:Record<string,unknown>) {
+function generationHarness(initial:Record<string,unknown>, options?: { planned?: boolean; error?: { code: string; message: string } }) {
  const calls:string[]=[];let providerCalls=0;
  const source=readFileSync(new URL('../../lib/create-workout-draft.ts',import.meta.url),'utf8');
  const exports:Record<string,(args:unknown)=>Promise<Record<string,unknown>>>={};
@@ -14,9 +14,19 @@ function generationHarness(initial:Record<string,unknown>) {
    if(name.includes('workout-intelligence'))return {generateIntelligentWorkout:()=>{providerCalls++;throw new Error('Provider must not run for existing preparation');}};
    return {};
  },exports);
- const supabase={rpc(name:string){calls.push(name);return {abortSignal:async()=>({data:initial,error:null})};}};
- return {run:()=>exports.createGeneratedWorkoutDraft({clientId:'dd000000-0000-4000-8000-000000000001',bookingId:'dd000000-0000-4000-8000-000000000002',userId:'coach',supabase}),calls,get providerCalls(){return providerCalls;}};
+ const supabase={rpc(name:string){calls.push(name);return {abortSignal:async()=>({data:initial,error:options?.error??null})};}};
+ const schedule = options?.planned ? { plannedFor: { date: "2027-01-12", time: "10:43" } } : { bookingId: 'dd000000-0000-4000-8000-000000000002' };
+ return {run:()=>exports.createGeneratedWorkoutDraft({clientId:'dd000000-0000-4000-8000-000000000001',...schedule,userId:'coach',supabase}),calls,get providerCalls(){return providerCalls;}};
 }
+test("a missing programming record falls back to the saved-workout planner", async () => {
+ const h = generationHarness({}, { planned: true, error: { code: "P0002", message: "query returned no rows" } });
+ const result = await h.run();
+ assert.equal(result.ok, false);
+ assert.equal(result.canUseSavedWorkout, true);
+ assert.deepEqual(h.calls, ["begin_planned_workout_draft"]);
+ const denied = generationHarness({}, { planned: true, error: { code: "42501", message: "Assigned Coach access required" } });
+ assert.equal((await denied.run()).canUseSavedWorkout, false);
+});
 test('reopening a saved session draft does not regenerate or overwrite it',async()=>{
  const h=generationHarness({prescriptionId:'dd000000-0000-4000-8000-000000000003',reused:true});
  const result=await h.run();assert.equal(result.ok,true);assert.equal(result.prescriptionId,'dd000000-0000-4000-8000-000000000003');assert.equal(h.providerCalls,0);assert.deepEqual(h.calls,['begin_booking_workout_draft']);

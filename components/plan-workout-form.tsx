@@ -23,6 +23,13 @@ type ExerciseRow = {
   primary: Prescription;
   secondary: Prescription;
 };
+export type SavedPlannerExercise = {
+  name: string;
+  sets: number;
+  reps: number;
+  durationSeconds: number | null;
+  restSeconds: number | null;
+};
 
 function blankPrescription(): Prescription {
   return { sets: "3", reps: "8", load: "", notes: "", duration: "30", rest: "" };
@@ -53,18 +60,24 @@ function clientName(clients: ClientOption[], id: string, fallback: string) {
   return clients.find((client) => client.id === id)?.name || fallback;
 }
 
-export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, defaultTime, gymEquipment, gymEquipmentUnavailable }: {
+export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, defaultTime, gymEquipment, gymEquipmentUnavailable, savedExercises }: {
   clients: ClientOption[];
   defaultClientId: string;
   defaultDate: string;
   defaultTime?: string;
   gymEquipment: string[];
   gymEquipmentUnavailable: boolean;
+  savedExercises?: SavedPlannerExercise[];
 }) {
   const initial: PlannedWorkoutActionState = { status: "idle" };
   const [state, action, pending] = useActionState(planWorkoutAction, initial);
-  const [rows, setRows] = useState<ExerciseRow[]>([blankRow(1)]);
-  const [nextId, setNextId] = useState(2);
+  const [rows, setRows] = useState<ExerciseRow[]>(() => savedExercises?.length ? savedExercises.map((exercise, index) => {
+    const prescription = { ...blankPrescription(), sets: String(exercise.sets), reps: String(exercise.reps),
+      duration: String(exercise.durationSeconds ?? 30), rest: exercise.restSeconds == null ? "" : String(exercise.restSeconds) };
+    return { id: index + 1, name: exercise.name, mode: exercise.durationSeconds == null ? "reps" : "time",
+      primary: prescription, secondary: { ...prescription } };
+  }) : [blankRow(1)]);
+  const [nextId, setNextId] = useState(() => Math.max(1, savedExercises?.length ?? 0) + 1);
   const [paste, setPaste] = useState("");
   const [location, setLocation] = useState<PlannedWorkoutLocation>("gym");
   const [equipmentByLocation, setEquipmentByLocation] = useState<Partial<Record<PlannedWorkoutLocation, string>>>({});
