@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
 
-export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone }: {
-  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string;
+export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, another = false }: {
+  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; another?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -31,7 +31,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
     try {
       const response = await fetch(`/api/coach/clients/${form.get("clientId")}/workouts/plan`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: form.get("date"), time: form.get("time") }),
+        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), anotherSavedWorkout: another }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
@@ -44,20 +44,26 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
     } finally { setPending(false); }
   }
 
-  return <section className={workspace.agenda} id="generate-workout" aria-labelledby="generate-planned-heading">
-    <h2 id="generate-planned-heading">Generate Workout</h2>
-    <p className={workspace.muted}>Choose who and when. Review the workout, make any changes, and save it to the client’s plan.</p>
-    <form className={styles.form} onSubmit={generate} aria-label="Generate a planned workout">
-      <fieldset className={workspace.generatorFields} disabled={pending}>
+  return <section className={another ? undefined : workspace.agenda} id={another ? undefined : "generate-workout"} aria-labelledby={another ? undefined : "generate-planned-heading"}>
+    {!another && <>
+      <h2 id="generate-planned-heading">Generate Workout</h2>
+      <p className={workspace.muted}>Choose who and when. Review the workout, make any changes, and save it to the client’s plan.</p>
+    </>}
+    <form className={styles.form} onSubmit={generate} aria-label={another ? "Try another saved workout" : "Generate a planned workout"}>
+      {another ? <>
+        <input name="clientId" type="hidden" value={clientId} />
+        <input name="date" type="hidden" value={date} />
+        <input name="time" type="hidden" value={time ?? ""} />
+      </> : <fieldset className={workspace.generatorFields} disabled={pending}>
         <label className={styles.field}>Client<select name="clientId" value={selectedClient} onChange={event => chooseClient(event.currentTarget)} required>
           {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
         </select></label>
         <label className={styles.field}>Date<input name="date" type="date" defaultValue={date < today ? today : date} min={today} required /></label>
         <label className={styles.field}>Time<input name="time" type="time" defaultValue={time} required /></label>
-      </fieldset>
+      </fieldset>}
       <div className={workspace.actionStrip}><button className={workspace.primaryButton} disabled={pending}>
-        {pending ? "Generating…" : "Generate Workout"}
-      </button><span className={workspace.muted}>Times use {timezone}.</span></div>
+        {pending ? "Generating…" : another ? "Generate another workout" : "Generate Workout"}
+      </button>{!another && <span className={workspace.muted}>Times use {timezone}.</span>}</div>
       {pending && <p role="status">Preparing a draft from your saved workouts and available client information.</p>}
       {error && <p role="alert" className={`${styles.notice} ${styles.error}`}>{error}</p>}
     </form>

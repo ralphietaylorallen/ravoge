@@ -5,11 +5,14 @@ import ts from "typescript";
 import { validLocalDate } from "../../lib/coach-availability.ts";
 
 const clientId = "fe000000-0000-4000-8000-000000000003";
-function harness({ role = "coach", workoutId, generationFailure }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean } } = {}) {
+function harness({ role = "coach", workoutId, generationFailure, rotationDenied = false }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean }; rotationDenied?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
-  const supabase = { async rpc(name: string, args: unknown) {
+  let rotation = 0;
+  const supabase = { rpc(name: string, args: unknown) {
     calls.push({ name, args: [args] });
-    return { data: null, error: null };
+    assert.equal(name, "advance_saved_workout_planner_rotation");
+    assert.deepEqual(args, { target_gym_id: "gym", target_client_id: clientId });
+    return { abortSignal: async () => rotationDenied ? { data: null, error: { code: "42501" } } : { data: ++rotation, error: null } };
   } };
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown, options: { status: number }) => Response.json(body, options) } },
@@ -52,10 +55,20 @@ test("Plan reopens an existing workout and falls back to a saved-source preview 
     const h = harness({ generationFailure: { status, canUseSavedWorkout: true } });
     const response = await h.run();
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).url, `/coach/plan-workouts?client=${clientId}&date=2027-01-05&time=09%3A30&edit=saved#workout-editor`);
-    assert.deepEqual(h.calls.map(call => call.name), ["generate"]);
+    assert.equal((await response.json()).url, `/coach/plan-workouts?client=${clientId}&date=2027-01-05&time=09%3A30&edit=saved&rotation=1#workout-editor`);
+    assert.deepEqual(h.calls.map(call => call.name), ["generate", "advance_saved_workout_planner_rotation"]);
+    assert.match((await (await h.run()).json()).url, /edit=saved&rotation=2#workout-editor$/);
   }
   assert.equal((await harness({ generationFailure: { status: 409 } }).run()).status, 409);
+  assert.equal((await harness({ generationFailure: { status: 409, canUseSavedWorkout: true }, rotationDenied: true }).run()).status, 403);
+});
+
+test("Generate another workout moves to the next saved draft without running AI", async () => {
+  const h = harness();
+  const response = await h.run({ date: "2027-01-05", time: "09:30", anotherSavedWorkout: true });
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).url, /edit=saved&rotation=1#workout-editor$/);
+  assert.deepEqual(h.calls.map(call => call.name), ["advance_saved_workout_planner_rotation"]);
 });
 
 test("Plan rejects other roles, foreign origins and invalid dates or times before generation", async () => {
