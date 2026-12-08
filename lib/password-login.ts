@@ -1,24 +1,13 @@
 import "server-only";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 import { ACCESS_COOKIE } from "@/lib/access-selection";
-import { dashboardForRole, getAccountType, getActiveMembership, onboardingForRole } from "@/lib/auth";
+import { dashboardForRole, getAccountType, getMembershipSelection, onboardingForRole } from "@/lib/auth";
 import { asString, clearSignupCookies, logAuthError, SIGNUP_OWNER_TOKEN_COOKIE } from "@/lib/auth-request";
 import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
 import type { LoginError } from "@/lib/login-form";
 import { createClient } from "@/lib/supabase/server";
-
-async function destinationForAuthenticatedUser(userId: string, supabase: SupabaseClient) {
-  const membership = await getActiveMembership(userId, supabase);
-  if (membership) return dashboardForRole(membership.role);
-  const accountType = await getAccountType(userId, supabase);
-  if (accountType === "coach" || accountType === "client") {
-    return onboardingForRole(accountType);
-  }
-  return null;
-}
 
 type PasswordLoginResult = { error: LoginError } | { destination: string };
 
@@ -50,14 +39,17 @@ export async function authenticateWithPassword(formData: FormData): Promise<Pass
     }
     await clearEnrollmentHandoff();
   }
-  let membership = await getActiveMembership(data.user.id, supabase);
+  const { membership, needsSelection } = await getMembershipSelection(data.user.id, supabase);
+  if (needsSelection) return { destination: "/access" };
   if (membership) {
     await clearEnrollmentHandoff();
     return { destination: dashboardForRole(membership.role) };
   }
 
-  const identityDestination = await destinationForAuthenticatedUser(data.user.id, supabase);
-  if (identityDestination) return { destination: identityDestination };
+  const accountType = await getAccountType(data.user.id, supabase);
+  if (accountType === "coach" || accountType === "client") {
+    return { destination: onboardingForRole(accountType) };
+  }
 
   const cookieStore = await cookies();
   const ownerSignupToken = cookieStore.get(SIGNUP_OWNER_TOKEN_COOKIE)?.value;
@@ -67,10 +59,11 @@ export async function authenticateWithPassword(formData: FormData): Promise<Pass
       signup_token: ownerSignupToken,
     });
     if (!ownerError) {
-      membership = await getActiveMembership(data.user.id, supabase);
-      if (membership) {
+      const recovered = await getMembershipSelection(data.user.id, supabase);
+      if (recovered.needsSelection) return { destination: "/access" };
+      if (recovered.membership) {
         await clearSignupCookies();
-        return { destination: dashboardForRole(membership.role) };
+        return { destination: dashboardForRole(recovered.membership.role) };
       }
     } else {
       logAuthError("owner signup recovery token", ownerError);
