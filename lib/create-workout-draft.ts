@@ -51,7 +51,7 @@ export async function createGeneratedWorkoutDraft({
   if (scheduled && !error && initial.data?.reused && typeof data === "string") return {ok:true,prescriptionId:data,generationIssue:"",workoutId:initial.data.workoutId ?? undefined};
   if (error || typeof data !== "string") {
     return { ok: false, status: 409,
-      canUseSavedWorkout: Boolean(plannedFor) && isUnavailableProgramming(error?.message),
+      canUseSavedWorkout: Boolean(plannedFor) && (error?.code === "P0002" || isUnavailableProgramming(error?.message)),
       message: "The personalized draft could not be created for this selection.",
     };
   }
