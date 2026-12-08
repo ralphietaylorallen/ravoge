@@ -23,14 +23,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   if (typeof body?.date !== "string" || !validLocalDate(body.date) || typeof body?.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
     return reply({ error: "Choose a valid date and time." }, 400);
   }
-  const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
-  if (!result.ok) {
+  if (body.anotherSavedWorkout !== true) {
+    const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
+    if (result.ok) {
+      const base = `/coach/clients/${clientId}`;
+      const query = new URLSearchParams({ mode: "plan" });
+      if (result.generationIssue) query.set("generationIssue", result.generationIssue);
+      return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId ? 200 : 201);
+    }
     if (!result.canUseSavedWorkout) return reply({ error: result.message }, result.status);
-    const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved" });
-    return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
   }
-  const base = `/coach/clients/${clientId}`;
-  const query = new URLSearchParams({ mode: "plan" });
-  if (result.generationIssue) query.set("generationIssue", result.generationIssue);
-  return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId ? 200 : 201);
+  const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
+    target_gym_id: membership.organization_id, target_client_id: clientId,
+  }).abortSignal(AbortSignal.timeout(5000));
+  if (error?.code === "42501") return reply({ error: "Choose a client assigned to you." }, 403);
+  if (error || typeof rotation !== "number" || !Number.isSafeInteger(rotation) || rotation < 1) {
+    return reply({ error: "Ravoge couldn’t load the next saved workout. Try again." }, 503);
+  }
+  const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved", rotation: String(rotation) });
+  return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
 }

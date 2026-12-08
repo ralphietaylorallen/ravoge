@@ -14,7 +14,7 @@ const asDate = (date: string) => new Date(`${date}T12:00:00Z`);
 const validDate = (date: string) => /^[2-9]\d{3}-\d{2}-\d{2}$/.test(date) &&
   Number.isFinite(asDate(date).getTime()) && asDate(date).toISOString().slice(0, 10) === date;
 export default async function CoachPlanWorkoutsPage({ searchParams }: {
-  searchParams: Promise<{ client?: string; date?: string; time?: string; edit?: string }>;
+  searchParams: Promise<{ client?: string; date?: string; time?: string; edit?: string; rotation?: string }>;
 }) {
   const query = await searchParams;
   const { membership, supabase, userId } = await requireRole("coach");
@@ -39,6 +39,8 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
   const days = Array.from({ length: 7 }, (_, i) => shiftLocalDate(start, i)!);
   const href = (day: string) => `/coach/plan-workouts?client=${selected?.id ?? ""}&date=${day}`;
   const usesSavedWorkout = query.edit === "saved";
+  const requestedRotation = Number(query.rotation ?? 0);
+  const rotation = Number.isSafeInteger(requestedRotation) && requestedRotation >= 0 ? requestedRotation : 0;
   const [workouts, bookings, drafts, equipment, savedPreview] = selected ? await Promise.all([
     supabase.from("workout_assignments").select("id,title,scheduled_date,scheduled_time,status,paired_workout_group_id")
       .eq("organization_id", gym).eq("coach_user_id", userId).eq("client_user_id", selected.id)
@@ -54,10 +56,10 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
     supabase.from("organization_equipment").select("name")
       .eq("organization_id", gym).eq("is_available", true).order("name"),
     usesSavedWorkout ? supabase.rpc("get_saved_workout_planner_preview", {
-      target_gym_id: gym, target_client_id: selected.id,
+      target_gym_id: gym, target_client_id: selected.id, target_rotation: rotation,
     }).abortSignal(AbortSignal.timeout(5000)) : null,
   ]) : [null, null, null, null, null];
-  const preview = savedPreview?.data as { title: string; sourceKind: "reviewed" | "raw"; exercises: SavedPlannerExercise[] } | null | undefined;
+  const preview = savedPreview?.data as { title: string; sourceKind: "reviewed" | "raw"; exercises: SavedPlannerExercise[]; variationCount: number } | null | undefined;
   const gymEquipment = [...new Set((equipment?.data ?? []).map(item => item.name.trim()).filter(Boolean))];
   const weekError = workouts?.error || bookings?.error || drafts?.error;
   const booked = (bookings?.data ?? []).map(booking => ({ ...booking, slot: bookingWorkoutSlot(booking), day: localDateInTimeZone(booking.starts_at, timezone) }));
@@ -136,7 +138,10 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
             </p> : <p role="status" className={workspace.muted}>{savedPreview?.error
               ? "Saved workouts couldn’t be loaded. Refresh to try again or add exercises below."
               : "No available saved workout matched this client and gym. Add exercises below."}</p>)}
-            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}-${usesSavedWorkout ? "saved" : "manual"}`} clients={options} defaultClientId={selected.id} defaultDate={date} defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} savedExercises={preview?.exercises} />
+            {preview && time && (preview.variationCount > 1 ?
+              <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time}:${rotation}`} clients={options} clientId={selected.id} date={date} time={time} today={today} timezone={timezone} another /> :
+              <p className={workspace.muted}>One saved workout matches this client’s current setup.</p>)}
+            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}-${usesSavedWorkout ? `saved-${rotation}` : "manual"}`} clients={options} defaultClientId={selected.id} defaultDate={date} defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} savedExercises={preview?.exercises} />
           </details>}
           {!weekError && <details className={workspace.disclosure}>
             <summary>Generate from saved workouts</summary>
