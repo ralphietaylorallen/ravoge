@@ -19,3 +19,17 @@ test("saved and approved edits preserve current programming preferences without 
   assert.deepEqual(projected[0].changes.map(change => [change.exerciseKey, change.action, change.dose?.reps]), [["exercise_1", "adjusted", 6], ["exercise_2", "removed", undefined]]);
   assert.doesNotMatch(JSON.stringify(projected), /uuid|notes|125|exercise_3/);
 });
+
+test("an edit to a repeated exercise survives the other rows and reaches the model with its block and occurrence", () => {
+  const movement = { libraryExerciseId: "dead-bug", sets: 2, restSeconds: 30 };
+  const warmup = { ...movement, reps: 8, protocol: { block: "warmup", format: "straight" } };
+  const cooldown = { ...movement, reps: 6, protocol: { block: "cooldown", format: "straight" } };
+  const repeatedWarmup = { ...warmup, reps: 5 };
+  const original = [warmup, repeatedWarmup, cooldown];
+  const history = coachWorkoutHistory([{ status: "draft", original_recommendation: original, final_prescription: null,
+    coach_draft: { exercises: [{ ...warmup, reps: 7 }, { ...repeatedWarmup, reps: 4 }, { ...cooldown, reps: 3 }] } }]);
+  const projected = projectCoachWorkoutHistory(history, new Map([["dead-bug", "exercise_1"]]));
+  assert.deepEqual(projected[0].changes.map(change => [change.exerciseKey, change.block, change.occurrence, change.dose?.reps]),
+    [["exercise_1", "warmup", 1, 7], ["exercise_1", "warmup", 2, 4], ["exercise_1", "cooldown", 1, 3]]);
+  assert.doesNotMatch(JSON.stringify(projected), /dead-bug/);
+});

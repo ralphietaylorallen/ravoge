@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 
 import { approvePrescriptionAction, type PrescriptionActionState } from "@/app/coach/actions";
 
@@ -125,7 +125,14 @@ export function PrescriptionReviewForm({
   }
 
   return (
-    <form action={action} noValidate={!!demo} className={styles.reviewForm} onInvalidCapture={event => {
+    <form action={action} noValidate={!!demo} className={styles.reviewForm} onSubmit={event => {
+      const { submitter } = event.nativeEvent as SubmitEvent;
+      if (!(submitter instanceof HTMLButtonElement) || submitter.value !== "save-draft") return;
+      event.preventDefault();
+      // Keep the edited inputs visible when React would reset a submitted form.
+      const form = new FormData(event.currentTarget, submitter);
+      startTransition(() => action(form));
+    }} onInvalidCapture={event => {
       let details = event.target instanceof HTMLElement ? event.target.closest("details") : null;
       while (details) { details.open = true; details = details.parentElement?.closest("details") ?? null; }
     }}>
