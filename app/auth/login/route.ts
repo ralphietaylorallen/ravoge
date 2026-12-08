@@ -6,10 +6,12 @@ const noStore = { "Cache-Control": "private, no-store" };
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
-  const site = request.headers.get("sec-fetch-site");
+  const url = new URL(request.url);
+  const host = request.headers.get("host");
   // A native form under the no-referrer policy can send Origin: null.
-  const sameOrigin = origin === new URL(request.url).origin ||
-    ((!origin || origin === "null") && site === "same-origin");
+  const sameOrigin = origin === url.origin ||
+    (host && origin === `${url.protocol}//${host}`) ||
+    ((!origin || origin === "null") && request.headers.get("sec-fetch-site") === "same-origin");
   if (!sameOrigin) return new Response(null, { status: 403, headers: noStore });
 
   const wantsJson = request.headers.get("accept") === "application/json";
