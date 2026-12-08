@@ -39,3 +39,9 @@ test('advance preparation has its own authenticated route and never fabricates a
  assert.doesNotMatch(route,/prepareTrainingSession|readiness:/);
  assert.match(helper,/scheduled\s*&&\s*!dayOfSession\s*\?\s*\{\s*todayReadiness:\s*null\s*\}/);
 });
+
+test("drafts bypass browser assignment validation, while assignment still validates required fields", () => {
+ const form = readFileSync(new URL("../../components/prescription-review-form.tsx", import.meta.url), "utf8");
+ assert.match(form, /<button[^>]*value="save-draft"[^>]*formNoValidate/);
+ assert.doesNotMatch(form, /<button[^>]*value="(?:assign|save-and-open)"[^>]*formNoValidate/);
+});
