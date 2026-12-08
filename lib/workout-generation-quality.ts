@@ -218,15 +218,24 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     try { provenanceAudit=validateWorkoutProvenance(exercises,value.exercises.map((r:{provenance:RowProvenance})=>r.provenance),input); }
     catch { throw new QualityValidationError("references"); }
   }
-  if(input.intelligence && input.references.some(r=>r.sourceKind==='raw_reference')) {
+  if (input.intelligence && ((input.requireGymProgramming && !provenanceAudit) || input.references.some(r => r.sourceKind === 'raw_reference'))) {
     const used = input.references.flatMap((reference, index) =>
       value.sourceReferenceKeys.includes(referenceKeys[index]) ? [{ reference, key: referenceKeys[index] }] : []);
-    const sourceIds = new Set(used.flatMap(({ reference }) => reference.rawStyle?.exerciseIds ?? reference.exercises.map(e => e.libraryExerciseId ?? "")));
-    const missingMovementCredits = used.filter(({ reference }) => reference.rawStyle?.exerciseIds.length
-      && !exercises.some((e: { libraryExerciseId: string }) => reference.rawStyle!.exerciseIds.includes(e.libraryExerciseId))).map(({ key }) => key);
+    const referenceExercises = (reference: GenerationInput["references"][number]) =>
+      reference.rawStyle?.exerciseIds ?? reference.exercises.flatMap(exercise => exercise.libraryExerciseId ?? []);
+    const sourceIds = new Set(used.flatMap(({ reference }) => referenceExercises(reference)));
+    const missingMovementCredits = used.filter(({ reference }) => {
+      const ids = referenceExercises(reference);
+      return (input.requireGymProgramming || !!reference.rawStyle?.exerciseIds.length) &&
+        !exercises.some((exercise: AssistedWorkout["exercises"][number]) => ids.includes(exercise.libraryExerciseId));
+    }).map(({ key }) => key);
     const outsideSourceExerciseKeys = exercises.flatMap((e: { libraryExerciseId: string }, index: number) =>
       sourceIds.has(e.libraryExerciseId) ? [] : [value.exercises[index].exerciseKey as string]);
-    if (missingMovementCredits.length || (sourceIds.size >= 3 && outsideSourceExerciseKeys.length > 2)) {
+    const working = exercises.filter((exercise: AssistedWorkout["exercises"][number]) =>
+      !["warmup", "preparation", "cooldown"].includes(exercise.protocol?.block ?? ""));
+    const workingFromGym = working.filter((exercise: AssistedWorkout["exercises"][number]) => sourceIds.has(exercise.libraryExerciseId)).length;
+    const lacksGymBasis = input.requireGymProgramming && !provenanceAudit && workingFromGym <= working.length / 2;
+    if (lacksGymBasis || missingMovementCredits.length || (sourceIds.size >= 3 && outsideSourceExerciseKeys.length > 2)) {
       throw new QualityValidationError("references", { references: { missingMovementCredits, outsideSourceExerciseKeys } });
     }
   }

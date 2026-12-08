@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { CoachClientDirectory } from "@/components/coach-client-directory";
 import { TrainSessionForm } from "@/components/train-session-form";
 import { selectTodayWorkout } from "@/lib/coach-workday";
+import { savedWorkoutPreparation } from "@/lib/workout-preparation";
+import { clientDayLabel } from "@/lib/client-display";
 import { requireRole } from "@/lib/auth";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
 import workspace from "./coach-workspace.module.css";
@@ -28,22 +31,33 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
   const timezone = org.data?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
   const today = localDateInTimeZone(now, timezone);
   const exactId = role === "coach" && requestedWorkout && UUID.test(requestedWorkout) ? requestedWorkout : undefined;
-  const [intake, readiness, plans] = client ? await Promise.all([
+  const [intake, readiness, plans, drafts] = client ? await Promise.all([
     supabase.from("client_intakes").select("id").eq("organization_id", gym).eq("client_user_id", client.id)
       .order("version", { ascending: false }).limit(1).maybeSingle(),
     supabase.rpc("get_workout_generation_readiness", { target_client_user_id: client.id }),
     (() => {
-      const query = supabase.from("workout_assignments").select("id,title,status,scheduled_time").eq("organization_id", gym)
-        .eq("coach_user_id", userId).eq("client_user_id", client.id).eq("scheduled_date", today)
+      const query = supabase.from("workout_assignments").select("id,title,status,scheduled_date,scheduled_time").eq("organization_id", gym)
+        .eq("coach_user_id", userId).eq("client_user_id", client.id)
         .in("status", ["assigned", "in_progress"]);
-      return exactId ? query.eq("id", exactId).limit(1) : query.order("scheduled_time", { nullsFirst: false }).limit(10);
+      if (exactId) return query.eq("id", exactId).limit(1);
+      if (role === "owner") return query.eq("scheduled_date", today).order("scheduled_time", { nullsFirst: false }).limit(10);
+      return query.order("scheduled_date", { ascending: false }).order("scheduled_time", { nullsFirst: false });
     })(),
-  ]) : [null, null, null];
-  const failed = members.error || clientError || intake?.error || readiness?.error || plans?.error;
+    role === "coach" && !exactId ? supabase.from("generated_prescriptions")
+      .select("id,title,generation_context").eq("organization_id", gym).eq("coach_user_id", userId)
+      .eq("client_user_id", client.id).eq("status", "draft").neq("engine_version", "prescription-v0.2")
+      .order("generated_at", { ascending: false }) : null,
+  ]) : [null, null, null, null];
+  const directoryError = members.error || clientError;
+  const trainingError = intake?.error || readiness?.error;
+  const failed = directoryError || plans?.error || trainingError;
   const name = client?.preferred_name || client?.full_name;
-  const plan = selectTodayWorkout(plans?.data ?? [], now, timezone);
-  const workoutUnavailable = !!requestedWorkout && (!exactId || !plan);
-  const workoutLink = client && plan ? `/coach/clients/${client.id}/workouts/${plan.id}` : null;
+  const plan = role === "owner" ? selectTodayWorkout(plans?.data ?? [], now, timezone) : undefined;
+  const selectedWorkout = exactId && plans?.data?.[0];
+  if (client && selectedWorkout && !plans?.error) redirect(`/coach/clients/${client.id}/workouts/${selectedWorkout.id}?mode=now`);
+  const workoutUnavailable = !!requestedWorkout && !selectedWorkout;
+  const clientPath = `/coach/clients/${client?.id}`;
+  const workouts = plans?.data ?? [];
   const intakeRequired = readiness?.data?.needsSafetyReview === true;
   const gymName = org.data?.name ?? "Ravoge gym";
   const actorName = actor.data?.full_name ?? role;
@@ -68,23 +82,44 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
     </>}
   </DashboardShell>;
 
+  const workoutListError = directoryError || plans?.error;
   return <DashboardShell compact role={role} gymName={gymName} name={actorName}>
     <div className={workspace.workday}>
       <header className={workspace.workdayHeading}><div>{name && <p className={workspace.kicker}>{name}</p>}<h1>Workout Now</h1></div>
         <div className={workspace.actionStrip}>{client && <Link className={workspace.secondaryButton} href="/coach/workout-now">Change Client</Link>}
           <Link className={workspace.secondaryButton} href="/coach">← Today</Link></div>
       </header>
-      {!client && !failed && <CoachClientDirectory mode="workout" clients={(clients ?? []).map(row => ({
+      {!client && !workoutListError && <CoachClientDirectory mode="workout" clients={(clients ?? []).map(row => ({
         id: row.id, name: row.preferred_name || row.full_name, photo: null,
       }))} />}
-      {!!requested && !client && !failed && <p role="alert" className={styles.notice}>This client is unavailable in your current gym or assigned client list.</p>}
-      {failed ? <p role="alert" className={styles.notice}>Client training details couldn’t be loaded. Refresh to try again.</p> : client &&
-        (workoutUnavailable ? <p role="alert" className={styles.notice}>This workout is unavailable for today. <Link href={`/${role}/clients/${client.id}`}>Open Client Profile</Link></p> :
-          workoutLink && plan?.status === "in_progress" ?
-            <section className={workspace.focusCard}><div><p className={workspace.kicker}>In progress</p><h2>{plan.title}</h2></div>
-              <Link className={workspace.primaryButton} href={workoutLink}>Resume Workout</Link></section> :
-            <TrainSessionForm key={`${client.id}:${plan?.id ?? ""}`} clientId={client.id} role={role} workoutNow hasIntake={!!intake?.data}
-              intakeReviewRequired={intakeRequired} plannedWorkoutTitle={plan?.title} workoutId={plan?.id} />)}
+      {!!requested && !client && !workoutListError && <p role="alert" className={styles.notice}>This client is unavailable in your current gym or assigned client list.</p>}
+      {workoutListError ? <p role="alert" className={styles.notice}>Saved workouts couldn’t be loaded. Refresh to try again.</p> : client && <>
+        {workoutUnavailable && <p role="alert" className={styles.notice}>That workout is unavailable. Choose another workout or open the client’s profile.</p>}
+        <section className={workspace.agenda} aria-labelledby="choose-workout">
+          <div className={styles.sectionHeading}><h2 id="choose-workout">Select a workout</h2>
+            <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
+          </div>
+          {workouts.length ? <ul className={workspace.agendaList}>{[...workouts]
+            .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
+              Number(b.scheduled_date === today) - Number(a.scheduled_date === today))
+            .map(workout => <li key={workout.id}><Link className={`${workspace.agendaRow} ${workspace.workoutOption}`} href={`${clientPath}/workouts/${workout.id}?mode=now`}>
+              <span className={workspace.rowDetails}><strong>{workout.title}</strong><small>{workout.scheduled_date === today ? "Today" : clientDayLabel(workout.scheduled_date)}</small></span>
+              <span className={workspace.rowAction}>{workout.status === "in_progress" ? "Resume Workout" : "Preview Workout"} <span aria-hidden="true">›</span></span>
+            </Link></li>)}</ul> : <p className={workspace.muted}>No saved workouts for this client.</p>}
+          {drafts?.error && <p role="alert" className={styles.notice}>Saved drafts couldn’t be loaded. Refresh to try again.</p>}
+          {!!drafts?.data?.length && <ul className={workspace.agendaList}>{drafts.data.map(draft => {
+            const saved = savedWorkoutPreparation(draft.generation_context?.coachDraft);
+            const date = draft.generation_context?.plannedDate ?? saved?.scheduledDate;
+            return <li key={draft.id}><Link className={`${workspace.agendaRow} ${workspace.workoutOption}`} href={`${clientPath}/prescriptions/${draft.id}`}>
+              <span className={workspace.rowDetails}><strong>{saved?.title ?? draft.title}</strong><small>{date ? clientDayLabel(date) : "Draft"}</small></span>
+              <span className={workspace.rowAction}>Review Draft <span aria-hidden="true">›</span></span>
+            </Link></li>;
+          })}</ul>}
+        </section>
+        {trainingError ? <p role="alert" className={styles.notice}>Intake could not be loaded for generation. Refresh to try again.</p> :
+          <TrainSessionForm key={client.id} clientId={client.id} workoutNow hasIntake={!!intake?.data} intakeReviewRequired={intakeRequired} />}
+        <Link className={workspace.secondaryButton} href={`/coach/plan-workouts?client=${client.id}&date=${today}&edit=manual#workout-editor`}>Build a Workout</Link>
+      </>}
     </div>
   </DashboardShell>;
 }

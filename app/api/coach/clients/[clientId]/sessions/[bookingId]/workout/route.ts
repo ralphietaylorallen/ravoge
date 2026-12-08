@@ -16,7 +16,7 @@ export async function POST(request:Request,{params}:{params:Promise<{clientId:st
   if(membership?.role!=="coach")return reply({error:"Only an active Coach can prepare a session workout."},403);
   const {clientId,bookingId}=await params;
   if(![clientId,bookingId].every(id=>UUID.test(id)))return reply({error:"Session unavailable."},404);
-  const result=await createGeneratedWorkoutDraft({clientId,bookingId,organizationId:membership.organization_id,supabase,userId});
+  const result=await createGeneratedWorkoutDraft({clientId,bookingId,requireGymProgramming:true,organizationId:membership.organization_id,supabase,userId});
   if(!result.ok)return reply({error:result.message},result.status);
   revalidatePath(`/coach/clients/${clientId}/sessions/${bookingId}`);
   revalidatePath(`/coach/clients/${clientId}`);

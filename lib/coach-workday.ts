@@ -116,7 +116,7 @@ export function coachWorkday(bookings: CoachBooking[], workouts: CoachWorkout[],
       label: active ? "In progress" : completed ? "Completed" : "Planned workout",
       href: active || completed ? `${client}/workouts/${workout.id}` :
         `/coach/workout-now?client=${workout.client_user_id}&workout=${workout.id}`,
-      action: active ? "Resume Workout" : completed ? "View Report" : "Check Readiness",
+      action: active ? "Resume Workout" : completed ? "View Report" : "Preview Workout",
       order: workout.scheduled_time || "24:00:00", completed, active,
       upcoming: !workout.scheduled_time || workout.scheduled_time >= nowTime,
     });

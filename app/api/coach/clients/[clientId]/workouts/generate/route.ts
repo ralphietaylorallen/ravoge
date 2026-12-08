@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getActiveMembership, getVerifiedUser } from "@/lib/auth";
 import { selectTodayWorkout } from "@/lib/coach-workday";
 import { createGeneratedWorkoutDraft } from "@/lib/create-workout-draft";
-import { prepareTrainingSession } from "@/lib/training-session";
+import { IntakeReviewRequired, prepareTrainingSession, prepareWithoutDailyCheckin } from "@/lib/training-session";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -12,7 +12,7 @@ export const maxDuration=60;
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function reply(body: Record<string, string>, status = 200) {
+function reply(body: Record<string, string | boolean>, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
@@ -35,6 +35,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   const body = await request.json().catch(() => null);
   const bookingId = body?.bookingId;
   const workoutId = body?.workoutId;
+  const quickGeneration = body?.workoutNow === true && membership.role === "coach" && !bookingId && !workoutId;
+  if (body?.skipReadiness === true && !quickGeneration) return reply({ error: "Open Workout Now to skip the daily check-in." }, 400);
   if ((bookingId !== undefined && (typeof bookingId !== "string" || !UUID.test(bookingId))) ||
       (workoutId !== undefined && (typeof workoutId !== "string" || !UUID.test(workoutId))) ||
       (bookingId && workoutId)) return reply({ error: "Choose a valid session or workout." }, 400);
@@ -52,22 +54,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     }
   }
   if (workoutId) {
-    const [{ data: workout, error }, { data: organization, error: organizationError }] = await Promise.all([
-      supabase.from("workout_assignments").select("scheduled_date,status").eq("id", workoutId)
-        .eq("organization_id", membership.organization_id).eq("coach_user_id", userId).eq("client_user_id", clientId).maybeSingle(),
-      supabase.from("organizations").select("timezone").eq("id", membership.organization_id).maybeSingle(),
-    ]);
-    if (error || organizationError) return reply({ error: "The planned workout could not be verified. Refresh and try again." }, 503);
-    if (!workout || !["assigned", "in_progress"].includes(workout.status) ||
-        workout.scheduled_date !== localDateInTimeZone(now, organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)) {
-      return reply({ error: "This planned workout is unavailable for today. Reopen the client’s plan." }, 409);
+    const { data: workout, error } = await supabase.from("workout_assignments").select("status").eq("id", workoutId)
+      .eq("organization_id", membership.organization_id).eq("coach_user_id", userId).eq("client_user_id", clientId).maybeSingle();
+    if (error) return reply({ error: "The planned workout could not be verified. Refresh and try again." }, 503);
+    if (!workout || !["assigned", "in_progress"].includes(workout.status)) {
+      return reply({ error: "This planned workout is unavailable. Reopen the client’s plan." }, 409);
     }
   }
-  try{await prepareTrainingSession(supabase,clientId,body,workoutId ?? null);}
-  catch(error){return reply({error:error instanceof Error?error.message:"Today’s check-in could not be saved."},422);}
+  try {
+    if (body?.skipReadiness === true) await prepareWithoutDailyCheckin(supabase, clientId, body);
+    else await prepareTrainingSession(supabase, clientId, body, workoutId ?? null);
+  } catch (error) {
+    return reply({
+      error: error instanceof Error ? error.message : "Today’s check-in could not be saved.",
+      ...(error instanceof IntakeReviewRequired ? { requiresIntakeReview: true } : {}),
+    }, 422);
+  }
   if (workoutId) return reply({ url: `/coach/clients/${clientId}/workouts/${workoutId}` }, 200);
   if (bookingId) {
-    const result = await createGeneratedWorkoutDraft({ clientId, bookingId, dayOfSession: true, organizationId: membership.organization_id, supabase, userId });
+    const result = await createGeneratedWorkoutDraft({ clientId, bookingId, dayOfSession: true, requireGymProgramming: true, organizationId: membership.organization_id, supabase, userId });
     if (!result.ok) return reply({ error: result.message }, result.status);
     const base = `/coach/clients/${clientId}`;
     if (result.workoutId) return reply({ url: `${base}/workouts/${result.workoutId}` }, 200);
@@ -75,28 +80,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     return reply({ url: `${base}/prescriptions/${result.prescriptionId}${issue}` }, 201);
   }
 
-  const { data: organization } = await supabase
-    .from("organizations")
-    .select("timezone")
-    .eq("id", membership.organization_id)
-    .maybeSingle();
-  const timezone = organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
-  const today = localDateInTimeZone(now, timezone);
-  const { data: existingWorkouts, error: existingError } = await supabase
-    .from("workout_assignments")
-    .select("id,status,scheduled_time")
-    .eq("organization_id", membership.organization_id)
-    .eq("coach_user_id", userId)
-    .eq("client_user_id", clientId)
-    .eq("scheduled_date", today)
-    .in("status", ["assigned", "in_progress"])
-    .order("scheduled_time", { ascending: true, nullsFirst: false })
-    .limit(10);
-  if(existingError)return reply({error:"Saved workouts could not be checked. Try again before creating another workout."},503);
-  const existingWorkout = selectTodayWorkout(existingWorkouts ?? [], now, timezone);
-  if (existingWorkout) return reply({ url: `/${membership.role}/clients/${clientId}/workouts/${existingWorkout.id}` }, 200);
-
-  const result = await createGeneratedWorkoutDraft({ clientId, organizationId: membership.organization_id, supabase, userId });
+  if (!quickGeneration) {
+    const { data: organization } = await supabase
+      .from("organizations")
+      .select("timezone")
+      .eq("id", membership.organization_id)
+      .maybeSingle();
+    const timezone = organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
+    const today = localDateInTimeZone(now, timezone);
+    const { data: existingWorkouts, error: existingError } = await supabase
+      .from("workout_assignments")
+      .select("id,status,scheduled_time")
+      .eq("organization_id", membership.organization_id)
+      .eq("coach_user_id", userId)
+      .eq("client_user_id", clientId)
+      .eq("scheduled_date", today)
+      .in("status", ["assigned", "in_progress"])
+      .order("scheduled_time", { ascending: true, nullsFirst: false })
+      .limit(10);
+    if(existingError)return reply({error:"Saved workouts could not be checked. Try again before creating another workout."},503);
+    const existingWorkout = selectTodayWorkout(existingWorkouts ?? [], now, timezone);
+    if (existingWorkout) return reply({ url: `/${membership.role}/clients/${clientId}/workouts/${existingWorkout.id}` }, 200);
+  }
+  const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: membership.role === "coach", organizationId: membership.organization_id, supabase, userId });
   if (!result.ok) return reply({ error: result.message }, result.status);
 
   const suffix = result.generationIssue

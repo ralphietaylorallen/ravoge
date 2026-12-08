@@ -52,7 +52,7 @@ function PlayerSetForm({ set, exercise, workoutId, locked, expanded, role, subst
       </div>
       <label className={styles.pain}><input type="checkbox" name="pain" value="yes" defaultChecked={set.pain_reported} disabled={locked}/>Pain or problem — stop if needed and tell your Coach</label>
       <label>Modification / pain location / notes<textarea name="notes" defaultValue={set.failure_notes ?? ""} maxLength={1000} rows={2} disabled={locked}/></label>
-      <div className={styles.actions}><button className={styles.primary} name="result" value="complete" disabled={pending || locked}>Complete set</button><button name="result" value="modified" disabled={pending || locked}>Modified</button><button name="result" value="missed" disabled={pending || locked} formNoValidate>Missed</button></div>
+      <div className={styles.actions}><button className={styles.primary} name="result" value="complete" disabled={pending || locked}>Complete set</button><button name="result" value="modified" disabled={pending || locked}>Modified</button><button name="result" value="missed" disabled={pending || locked} formNoValidate>{role === "coach" ? "Skip set" : "Missed"}</button></div>
       {state.message && <p role="status">{state.message}</p>}
     </form>
   </details>;
@@ -66,11 +66,14 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
   const allSets = exercises.flatMap(e => e.workout_sets);
   const recorded = allSets.filter(s => s.completed_at).length;
   const locked = ["completed", "cancelled"].includes(status);
+  const coach = role === "coach" && !demo;
+  const preview = coach && status === "assigned";
   const next = orderedPlayerSets(exercises).find(({ set }) => !allSets.find(s => s.id === set.id)?.completed_at);
   return <section className={styles.player} data-workout-status={status} aria-label="Ravoge workout player"><header className={styles.header}><span>RAVOGE · TRAIN WITH INTENT</span><p className={styles.title}>{title}</p><p>{goal ?? "Coach-approved training"} · {duration ? `About ${duration} minutes` : "Follow your Coach’s timing"}</p>
-    <label>Workout progress<progress max={Math.max(1, allSets.length)} value={recorded}/></label><p>{recorded} / {allSets.length} sets recorded · Modified and missed work remain visible to your Coach.</p>
-    <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>
-    {!locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
+    {!preview && <><label>Workout progress<progress max={Math.max(1, allSets.length)} value={recorded}/></label><p>{recorded} / {allSets.length} sets recorded</p></>}
+    {(!coach || preview) && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview ? (pending ? "Opening workout…" : "Workout Now") : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
+    {preview && state.message && <p role="status">{state.message}</p>}
+    {!preview && !locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
   </header><h3>Exercises</h3>
     {exercises.map((exercise, index) => {
       const p = exercise.prescription_details;
@@ -88,12 +91,26 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
         <p>{exercise.exercise_library?.coach_cue}</p><p>Equipment: {exercise.exercise_library?.equipment_requirements.join(", ").replaceAll("_", " ") || "Bodyweight"}.</p>
         {exercise.notes && <p>{poundsInText(exercise.notes)}</p>}{supersetContinues ? <p>Continue straight to {exercises[index + 1].exercise_name}.</p>
           : <p>{superset ? "Rest after round" : "Rest"}: {exercise.rest_seconds ?? 0}s as prescribed.</p>}
-        <WorkoutTimer work={p?.format === "amrap" ? p.blockDurationSeconds ?? 0 : p?.format === "emom" ? p.workSeconds ?? p.intervalSeconds ?? 0 : p?.workSeconds ?? 0} rest={p?.format === "emom" ? p.workSeconds ? Math.max(0, (p.intervalSeconds ?? 0) - p.workSeconds) : 0 : exercise.rest_seconds ?? 0} workLabel={p?.format === "emom" && p.measurement !== "time" ? "Slot" : "Work"}/>
-        {[...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number).map(set => <PlayerSetForm key={set.id} set={set} exercise={exercise} workoutId={workoutId} locked={locked} expanded={!locked && next?.set.id === set.id} role={role} substitutions={options}/>)}
+        {!preview && <><WorkoutTimer work={p?.format === "amrap" ? p.blockDurationSeconds ?? 0 : p?.format === "emom" ? p.workSeconds ?? p.intervalSeconds ?? 0 : p?.workSeconds ?? 0} rest={p?.format === "emom" ? p.workSeconds ? Math.max(0, (p.intervalSeconds ?? 0) - p.workSeconds) : 0 : exercise.rest_seconds ?? 0} workLabel={p?.format === "emom" && p.measurement !== "time" ? "Slot" : "Work"}/>
+        {[...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number).map(set => <PlayerSetForm key={set.id} set={set} exercise={exercise} workoutId={workoutId} locked={locked} expanded={!locked && next?.set.id === set.id} role={role} substitutions={options}/>)}</>}
         {index + 1 < exercises.length && (!superset || supersetContinues) && <a className={styles.next} href={`#player-exercise-${index + 1}`}>Next exercise →</a>}
       </article>;
     })}
-    {!locked && recorded !== allSets.length && <p>{demo?"TEST: You can finish now without recording every set.":`Record the remaining ${allSets.length-recorded} sets before completing this workout. You can mark a set Modified or Missed when needed.`}</p>}
-    <form action={action} noValidate={!!demo} className={styles.block}><h3>Finish and reflect</h3><label>How difficult was today’s workout?<select name="difficulty" required defaultValue="" disabled={locked}><option value="" disabled>Choose 1–5</option>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} — {n === 1 ? "Easy" : n === 5 ? "Very difficult" : "Moderate"}</option>)}</select></label><label>Short feedback (optional)<textarea name="feedback" maxLength={2000} rows={3} disabled={locked}/></label><button className={styles.primary} name="intent" value="finish" disabled={pending || locked || (!demo && (recorded !== allSets.length || allSets.length === 0))}>Complete workout</button>{state.message && <p role="status">{state.message}</p>}</form>
+    {!preview && !locked && recorded !== allSets.length && <p>{demo ? "TEST: You can finish now without recording every set." :
+      coach ? "You can save now. Sets you leave blank stay unrecorded." :
+      `Record the remaining ${allSets.length-recorded} sets before completing this workout. You can mark a set Modified or Missed when needed.`}</p>}
+    {!preview && !locked && <form action={action} noValidate={!!demo} className={styles.block}><h3>{coach ? "Finish workout" : "Finish and reflect"}</h3>
+      {coach ? <details><summary>Add session details</summary><div className={styles.fields}>
+        <label>Difficulty (optional)<select name="difficulty" defaultValue=""><option value="">Choose 1–5</option>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+        <label>Session duration (minutes)<input name="duration" type="number" min={1} max={480}/></label>
+        <label>Client feedback<textarea name="feedback" maxLength={2000} rows={3}/></label>
+        <label>Coach notes<textarea name="coachNotes" maxLength={4000} rows={3}/></label>
+      </div></details> : <>
+        <label>How difficult was today’s workout?<select name="difficulty" required defaultValue=""><option value="" disabled>Choose 1–5</option>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} — {n === 1 ? "Easy" : n === 5 ? "Very difficult" : "Moderate"}</option>)}</select></label>
+        <label>Short feedback (optional)<textarea name="feedback" maxLength={2000} rows={3}/></label>
+      </>}
+      <button className={styles.primary} name="intent" value="finish" disabled={pending || (!demo && !coach && (recorded !== allSets.length || allSets.length === 0))}>{pending ? "Saving…" : coach ? "Save Workout & Score" : "Complete workout"}</button>
+      {state.message && <p role="status">{state.message}</p>}
+    </form>}
   </section>;
 }

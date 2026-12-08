@@ -21,6 +21,7 @@
 .agendaList, .directoryList { list-style: none; padding: 0; margin: .45rem 0 0; }
 .agendaList > li + li { border-top: 1px solid var(--ui-divider); }
 .agendaRow { display: grid; grid-template-columns: minmax(4.6rem, auto) minmax(0, 1fr) auto; align-items: center; gap: .6rem .8rem; min-height: 66px; padding: .65rem .35rem; border-radius: 8px; color: var(--ui-text); text-decoration: none; }
+.workoutOption { grid-template-columns: minmax(0, 1fr) auto; }
 .agendaRow:hover, .shortcut:hover { background: #e9bc5612; }
 .agendaTime { color: var(--ui-muted); font-size: .76rem; }
 .rowDetails, .shortcut > span:nth-child(2) { display: grid; gap: .24rem; min-width: 0; overflow-wrap: anywhere; }
