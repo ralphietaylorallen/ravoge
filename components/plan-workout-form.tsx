@@ -19,6 +19,7 @@ type ExerciseRow = {
   id: number;
   name: string;
   mode: "reps" | "time";
+  linked?: boolean;
   primary: Prescription;
   secondary: Prescription;
 };
@@ -76,7 +77,7 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
   const primaryName = clientName(clients, primaryClientId, "Client A");
   const secondaryName = clientName(clients, secondaryClientId, "Client B");
 
-  function updateSharedRow(id: number, patch: Partial<Pick<ExerciseRow, "name" | "mode">>) {
+  function updateSharedRow(id: number, patch: Partial<Pick<ExerciseRow, "name" | "mode" | "linked">>) {
     setRows((current) => current.map((row) => row.id === id ? { ...row, ...patch } : row));
   }
 
@@ -95,7 +96,11 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
 
   function removeExercise(id: number) {
     if (rows.length === 1) return;
-    setRows((current) => current.filter((row) => row.id !== id));
+    setRows((current) => {
+      const index = current.findIndex(row => row.id === id);
+      return current.filter(row => row.id !== id).map(row =>
+        row.id === current[index + 1]?.id && !current[index]?.linked ? { ...row, linked: false } : row);
+    });
   }
 
   function usePastedWorkout() {
@@ -114,8 +119,8 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
     }
   }
 
-  function hiddenPrescription(side: "primary" | "secondary", row: ExerciseRow) {
-    const prescription = row[side];
+  function hiddenPrescription(side: "primary" | "secondary", row: ExerciseRow, first: ExerciseRow, continues: boolean) {
+    const prescription = { ...row[side], sets: first[side].sets, rest: continues ? "0" : row[side].rest };
     const prefix = side === "primary" ? "primary" : "secondary";
     return <>
       <input type="hidden" name={`${prefix}ExerciseSets`} value={prescription.sets} />
@@ -127,16 +132,19 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
     </>;
   }
 
-  function prescriptionFields(side: "primary" | "secondary", row: ExerciseRow) {
+  function prescriptionFields(side: "primary" | "secondary", row: ExerciseRow, first: ExerciseRow, continues: boolean, grouped: boolean) {
     const prescription = row[side];
     const prefix = side === "primary" ? "primary" : "secondary";
     return <>
-      <label className={styles.field}><span>Sets</span><input name={`${prefix}ExerciseSets`} value={prescription.sets} onChange={(event) => updatePrescription(row.id, side, { sets: event.target.value })} type="number" min={1} max={100} required /></label>
+      {row.id === first.id
+        ? <label className={styles.field}><span>{grouped ? "Rounds" : "Sets"}</span><input name={`${prefix}ExerciseSets`} value={prescription.sets} onChange={(event) => updatePrescription(row.id, side, { sets: event.target.value })} type="number" min={1} max={100} required /></label>
+        : <input type="hidden" name={`${prefix}ExerciseSets`} value={first[side].sets} />}
       {row.mode === "reps"
         ? <label className={styles.field}><span>Reps</span><input name={`${prefix}ExerciseReps`} value={prescription.reps} onChange={(event) => updatePrescription(row.id, side, { reps: event.target.value })} type="number" min={1} max={1000} required /><input type="hidden" name={`${prefix}ExerciseDurationSeconds`} value="" /></label>
         : <label className={styles.field}><span>Time per set</span><div className={styles.inputWithSuffix}><input name={`${prefix}ExerciseDurationSeconds`} value={prescription.duration} onChange={(event) => updatePrescription(row.id, side, { duration: event.target.value })} type="number" min={5} max={1200} required /><span>sec</span></div><input type="hidden" name={`${prefix}ExerciseReps`} value="1" /></label>}
       <label className={styles.field}><span>Weight</span><div className={styles.inputWithSuffix}><input name={`${prefix}ExerciseLoad`} value={prescription.load} onChange={(event) => updatePrescription(row.id, side, { load: event.target.value })} type="number" min={0} max={100000} step="0.5" /><span>lb</span></div></label>
-      <label className={styles.field}><span>Rest</span><div className={styles.inputWithSuffix}><input name={`${prefix}ExerciseRestSeconds`} value={prescription.rest} onChange={(event) => updatePrescription(row.id, side, { rest: event.target.value })} type="number" min={0} max={1200} /><span>sec</span></div></label>
+      {continues ? <input type="hidden" name={`${prefix}ExerciseRestSeconds`} value="0" />
+        : <label className={styles.field}><span>{grouped ? "Rest after round" : "Rest"}</span><div className={styles.inputWithSuffix}><input name={`${prefix}ExerciseRestSeconds`} value={prescription.rest} onChange={(event) => updatePrescription(row.id, side, { rest: event.target.value })} type="number" min={0} max={1200} /><span>sec</span></div></label>}
       <label className={`${styles.field} ${styles.exerciseNotes}`}><span>Notes for {side === "primary" ? primaryName : secondaryName}</span><input name={`${prefix}ExerciseNotes`} value={prescription.notes} onChange={(event) => updatePrescription(row.id, side, { notes: event.target.value })} maxLength={1000} placeholder="Tempo, cues, modification, etc." /></label>
     </>;
   }
@@ -201,14 +209,26 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
 
     <div className={styles.exerciseHeader}><div><h3>{pairEnabled ? `${activeClient === "primary" ? primaryName : secondaryName} · Individual prescription` : "Workout"}</h3>{pairEnabled && <p className={styles.formHint}>Exercise names stay synchronized. Values below belong only to this client.</p>}</div><button className={styles.textAction} type="button" onClick={addExercise}>+ Add next exercise</button></div>
     <div className={styles.exerciseList}>
-      {rows.map((row, index) => <fieldset className={styles.exerciseRow} key={row.id}>
-        <legend>Exercise {index + 1}</legend>
+      {rows.map((row, index) => {
+        let firstIndex = index;
+        while (firstIndex > 0 && rows[firstIndex].linked) firstIndex--;
+        const first = rows[firstIndex];
+        const continues = Boolean(rows[index + 1]?.linked);
+        const grouped = firstIndex !== index || continues;
+        return <fieldset className={styles.exerciseRow} key={row.id}>
+        <legend>Exercise {index + 1}{grouped ? ` · Superset ${firstIndex + 1}` : ""}</legend>
+        <input type="hidden" name="exerciseGroup" value={grouped ? firstIndex + 1 : ""} />
+        {index > 0 && <label className={styles.partnerToggle}>
+          <input type="checkbox" checked={Boolean(row.linked)} onChange={event => updateSharedRow(row.id, { linked: event.target.checked })} />
+          <span>Link to previous exercise</span>
+        </label>}
         <label className={`${styles.field} ${styles.exerciseName}`}><span>{pairEnabled ? "Exercise · shared" : "Exercise"}</span><input name="exerciseName" value={row.name} onChange={(event) => updateSharedRow(row.id, { name: event.target.value })} maxLength={120} required /></label>
         <label className={styles.field}><span>{pairEnabled ? "Type · shared" : "Type"}</span><select name="exerciseMode" value={row.mode} onChange={(event) => updateSharedRow(row.id, { mode: event.target.value as ExerciseRow["mode"] })}><option value="reps">Reps</option><option value="time">Timed</option></select></label>
-        {activeClient === "primary" || !pairEnabled ? prescriptionFields("primary", row) : hiddenPrescription("primary", row)}
-        {pairEnabled && (activeClient === "secondary" ? prescriptionFields("secondary", row) : hiddenPrescription("secondary", row))}
+        {activeClient === "primary" || !pairEnabled ? prescriptionFields("primary", row, first, continues, grouped) : hiddenPrescription("primary", row, first, continues)}
+        {pairEnabled && (activeClient === "secondary" ? prescriptionFields("secondary", row, first, continues, grouped) : hiddenPrescription("secondary", row, first, continues))}
         <button className={styles.removeAction} type="button" disabled={rows.length === 1} onClick={() => removeExercise(row.id)}>Remove</button>
-      </fieldset>)}
+      </fieldset>;
+      })}
     </div>
 
     <div className={styles.reviewFooter}>

@@ -74,6 +74,9 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
   </header><h3>Exercises</h3>
     {exercises.map((exercise, index) => {
       const p = exercise.prescription_details;
+      const nextProtocol = exercises[index + 1]?.prescription_details;
+      const superset = p?.format === "superset";
+      const supersetContinues = superset && nextProtocol?.format === p.format && nextProtocol.block === p.block && nextProtocol.group === p.group;
       const options = substitutions.filter(s => p?.substitutionIds.includes(s.id));
       return <article id={`player-exercise-${index}`} key={exercise.id} className={styles.block}>
         <div className={styles.blockHeading}><span>{String(index + 1).padStart(2, "0")} · {(p?.block ?? "strength").replaceAll("_", " ")}</span><span>{p?.format ?? "straight"}{p?.group ? ` · ${p.group}` : ""}</span></div>
@@ -83,10 +86,11 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
         {p?.format === "amrap" && <p>{p.blockDurationSeconds}s for this entire group. Repeat its movements at controlled effort; no fixed number of rounds is prescribed.</p>}
         {["circuit", "superset", "stations", "rounds"].includes(p?.format ?? "") && <p>Complete the group in the Coach’s listed order, then repeat for the prescribed rounds.</p>}
         <p>{exercise.exercise_library?.coach_cue}</p><p>Equipment: {exercise.exercise_library?.equipment_requirements.join(", ").replaceAll("_", " ") || "Bodyweight"}.</p>
-        {exercise.notes && <p>{poundsInText(exercise.notes)}</p>}<p>Rest: {exercise.rest_seconds ?? 0}s as prescribed.</p>
+        {exercise.notes && <p>{poundsInText(exercise.notes)}</p>}{supersetContinues ? <p>Continue straight to {exercises[index + 1].exercise_name}.</p>
+          : <p>{superset ? "Rest after round" : "Rest"}: {exercise.rest_seconds ?? 0}s as prescribed.</p>}
         <WorkoutTimer work={p?.format === "amrap" ? p.blockDurationSeconds ?? 0 : p?.format === "emom" ? p.workSeconds ?? p.intervalSeconds ?? 0 : p?.workSeconds ?? 0} rest={p?.format === "emom" ? p.workSeconds ? Math.max(0, (p.intervalSeconds ?? 0) - p.workSeconds) : 0 : exercise.rest_seconds ?? 0} workLabel={p?.format === "emom" && p.measurement !== "time" ? "Slot" : "Work"}/>
         {[...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number).map(set => <PlayerSetForm key={set.id} set={set} exercise={exercise} workoutId={workoutId} locked={locked} expanded={!locked && next?.set.id === set.id} role={role} substitutions={options}/>)}
-        {index + 1 < exercises.length && <a className={styles.next} href={`#player-exercise-${index + 1}`}>Next exercise →</a>}
+        {index + 1 < exercises.length && (!superset || supersetContinues) && <a className={styles.next} href={`#player-exercise-${index + 1}`}>Next exercise →</a>}
       </article>;
     })}
     {!locked && recorded !== allSets.length && <p>{demo?"TEST: You can finish now without recording every set.":`Record the remaining ${allSets.length-recorded} sets before completing this workout. You can mark a set Modified or Missed when needed.`}</p>}

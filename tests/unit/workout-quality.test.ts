@@ -115,3 +115,49 @@ test("targeted repair never bypasses repeated invalid output or increases provid
   const sdk={responses:{create:async()=>{calls++;return {status:"completed",output_text:JSON.stringify(invalid)};}}};
   assert.deepEqual(await generateAssistedWorkout(input(),sdk as never),{workout:null,reason:"invalid_output",issue:"numeric_load"}); assert.equal(calls,2);
 });
+
+test("AI supersets support three consecutive rep and timed movements and rest only at the end of the round", () => {
+  const output = proposal("conditioning");
+  for (const [index, exercise] of output.exercises.slice(0, 3).entries()) {
+    Object.assign(exercise.protocol, { format: "superset", group: "A", block: "strength" });
+    if (index < 2) exercise.restSeconds = 0;
+  }
+  assert.deepEqual(validateQualityWorkout(JSON.stringify(output), input("conditioning")).exercises.slice(0, 3)
+    .map(e => [e.protocol?.measurement, e.restSeconds]), [["reps", 0], ["reps", 0], ["time", 90]]);
+  const invalid = [
+    { ...output, exercises: [output.exercises[0], output.exercises[3], ...output.exercises.slice(1, 3), output.exercises[4]] },
+    { ...output, exercises: [{ ...output.exercises[0], restSeconds: 30 }, ...output.exercises.slice(1)] },
+    { ...output, exercises: [...output.exercises.slice(0, 3), { ...output.exercises[3], protocol: { ...output.exercises[3].protocol, format: "superset", group: "B" } }, output.exercises[4]] },
+  ];
+  for (const proposal of invalid) {
+    assert.throws(() => validateQualityWorkout(JSON.stringify(proposal), input("conditioning")), error => error instanceof QualityValidationError && error.issue === "group");
+  }
+  const moves = output.exercises.slice(0, 3).map((e, index) => ({
+    id: String(index),
+    prescription_details: validateProtocol(e.protocol),
+    workout_sets: [1, 2].map(n => ({ id: `${index + 1}.${n}`, set_number: n })),
+  }));
+  assert.deepEqual(orderedPlayerSets(moves).map(({ set }) => set.id), ["1.1", "2.1", "3.1", "1.2", "2.2", "3.2"]);
+});
+
+test("manually saved plans reach OpenAI as supported anonymous movements and preserve matched supersets", () => {
+  const context = input();
+  const names = ["Squat", "Medicine Ball Slam", "Push-Up"];
+  context.candidates = context.candidates.map((candidate, index) => ({ ...candidate, name: names[index] ?? candidate.name }));
+  context.manualCoachPlans = [{ workout_exercises: ["Squat", "Med Ball Slams", "Push Ups"].map((exercise_name, index) => ({
+    exercise_name,
+    library_exercise_id: null,
+    sets: 3,
+    reps: index === 0 ? 8 : 10,
+    rest_seconds: index === 2 ? 60 : 0,
+    sort_order: index,
+    prescription_details: { ...defaultProtocol(), format: "superset", group: "PRIVATE LABEL" },
+  })).reverse() }];
+  const { manualCoachPlans } = deidentifiedGenerationInput(context);
+  assert.deepEqual(manualCoachPlans[0].sequence.map(e => [e.exerciseKey, e.reps, e.superset, e.restSeconds]), [
+    ["exercise_1", 8, "group_1", 0], ["exercise_2", 10, "group_1", 0], ["exercise_3", 10, "group_1", 60],
+  ]);
+  assert.doesNotMatch(JSON.stringify(manualCoachPlans), /private-id|PRIVATE LABEL|Squat|Push Ups/);
+  context.candidates = context.candidates.filter(c => c.name !== "Medicine Ball Slam");
+  assert.ok(deidentifiedGenerationInput(context).manualCoachPlans[0].sequence.every(row => row.superset === null && row.restSeconds === null));
+});

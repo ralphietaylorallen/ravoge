@@ -14,6 +14,8 @@ import type { ProvenanceAudit } from "./workout-provenance.ts";
 import { projectRecentSessionContext, type RecentSessionContext } from "./session-report-context.ts";
 import { projectCoachWorkoutHistory, type CoachWorkoutHistory } from "./coach-workout-history.ts";
 
+import { projectManualCoachPlans, type ManualCoachPlan } from "./manual-coach-history.ts";
+
 export const PROGRAMMING_RULES_VERSION = "ravoge-reviewed-2026.1";
 export const FALLBACK_MESSAGE = "Ravoge used safe fallback generation for this workout.";
 
@@ -30,6 +32,7 @@ export type GenerationInput = {
   history: { status: string; exercises: SourceExercise[] }[];
   recentSessionContext?:RecentSessionContext;
   coachWorkoutHistory?: CoachWorkoutHistory[];
+  manualCoachPlans?: ManualCoachPlan[];
   age?: number | null;
   recentDrafts?: { exercises: { libraryExerciseId:string; sets:number; reps:number; restSeconds?:number; targetRpe?:number; protocol?:WorkoutProtocol }[] }[];
   schemaVersion?: number; facilities?: { type: string; length: number; unit: string }[]; publishedCount?: number;
@@ -108,8 +111,9 @@ export function deidentifiedGenerationInput(input: GenerationInput) {
     todayReadiness: input.todayReadiness ?? null,
     recentSessionContext: projectRecentSessionContext(input.recentSessionContext),
     coachEdits: projectCoachWorkoutHistory(input.coachWorkoutHistory, keys),
+    manualCoachPlans: projectManualCoachPlans(input.manualCoachPlans, input.candidates, keys),
     previousDrafts: (input.recentDrafts ?? []).map(d=>({sequence:d.exercises.filter(e=>keys.has(e.libraryExerciseId)).map(e=>({exerciseKey:keys.get(e.libraryExerciseId),sets:e.sets,reps:e.reps,restSeconds:e.restSeconds,targetRpe:e.targetRpe,protocol:e.protocol?{block:e.protocol.block,format:e.protocol.format,measurement:e.protocol.measurement,workSeconds:e.protocol.workSeconds,distance:e.protocol.distance,distanceUnit:e.protocol.distanceUnit,perSide:e.protocol.perSide,targetRpe:e.protocol.targetRpe,intervalSeconds:e.protocol.intervalSeconds,blockDurationSeconds:e.protocol.blockDurationSeconds}:undefined}))})),
-    sessionPlanning: "Use actual recorded outcomes and today’s readiness. Treat the latest saved Coach exercise additions, removals and adjustments as preferences for this client. When compatible, favor a Coach-added movement, leave a Coach-removed movement out, and use the edited sets, reps or rest as context for progression. Use each edit in its specified block and occurrence so changes to one appearance of an exercise do not override its other appearances. Approved edits are programming decisions, and saved draft edits are provisional. Neither is evidence that the client performed the workout. Current safety restrictions, equipment and actual performance take priority. Preserve useful main lifts and vary accessory selection or programming dose with a concrete reason. Do not reproduce an unchanged draft or increase effort when pain, failed reps or poor recovery suggest regression.",
+    sessionPlanning: "Use actual recorded outcomes and today’s readiness. Treat the latest saved Coach exercise additions, removals and adjustments as preferences for this client. When compatible, favor a Coach-added movement, leave a Coach-removed movement out, and use the edited sets, reps or rest as context for progression. Use each edit in its specified block and occurrence so changes to one appearance of an exercise do not override its other appearances. Coach-built plans show recent choices in exercise order, rep or time targets and linked rounds. Use recurring choices as preferences when they fit the current client and session. Approved edits and manual plans are programming decisions, and saved draft edits are provisional. Neither is evidence that the client performed the workout. Current safety restrictions, equipment and actual performance take priority. Preserve useful main lifts and vary accessory selection or programming dose with a concrete reason. Do not reproduce an unchanged draft or increase effort when pain, failed reps or poor recovery suggest regression.",
     goal: input.goal, secondaryGoal: input.secondaryGoal, experience: input.experience,
     trainingFocus: input.trainingFocus ?? null,
     weeklyFrequency: input.frequency, requestedDurationMinutes: input.duration,
