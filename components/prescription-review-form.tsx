@@ -197,7 +197,7 @@ export function PrescriptionReviewForm({
       </div>
       <div className={styles.reviewFooter}>
         <p>{demo?"Assigning sends this TEST workout to Client Demo only. No real client is changed.":"Assigning approves your changes and makes this workout visible to the client."}</p>
-        {!demo && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-draft" onClick={()=>setIntent("save-draft")}>{pending && intent==="save-draft" ? "Saving draft…" : "Save Draft"}</button>}
+        {!demo && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-draft" formNoValidate onClick={()=>setIntent("save-draft")}>{pending && intent==="save-draft" ? "Saving draft…" : "Save Draft"}</button>}
         <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Saving…" : automaticTitle ? "Save Workout" : bookingId ? "Assign to session" : "Assign"}</button>
         {!demo && automaticTitle && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={()=>setIntent("save-and-open")}>
           {pending && intent==="save-and-open" ? "Opening…" : "Save & Open Workout"}
