@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 
 import { ACCESS_COOKIE } from "@/lib/access-selection";
 import { dashboardForRole, getAccountType, getMembershipSelection, onboardingForRole } from "@/lib/auth";
-import { asString, clearSignupCookies, logAuthError, SIGNUP_OWNER_TOKEN_COOKIE } from "@/lib/auth-request";
+import { asString, clearSignupCookies, logAuthError, setSignupCookie, SIGNUP_INVITE_COOKIE, SIGNUP_OWNER_TOKEN_COOKIE } from "@/lib/auth-request";
 import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
 import type { LoginError } from "@/lib/login-form";
 import { createClient } from "@/lib/supabase/server";
@@ -33,6 +33,10 @@ export async function authenticateWithPassword(formData: FormData): Promise<Pass
       "accept_organization_enrollment",
       { enrollment_token: invitationToken },
     );
+    if (invitationError?.code === "RV001") {
+      await setSignupCookie(SIGNUP_INVITE_COOKIE, invitationToken);
+      return { destination: "/signup/identity?status=agreements-required" };
+    }
     if (invitationError) {
       logAuthError("existing-user invitation acceptance", invitationError);
       return { error: "invalid-enrollment" };

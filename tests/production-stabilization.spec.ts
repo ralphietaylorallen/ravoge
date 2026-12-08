@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 
 const prefix = process.env.RAVOGE_STABILIZATION_PREFIX;
 const password = process.env.RAVOGE_STABILIZATION_PASSWORD;
@@ -121,6 +122,7 @@ test.describe("hosted production-stabilization flow", () => {
     const newClientInvite = await createInvite(coach, "client", credentials!.newClient.email, "coach");
     await newClient.goto(newClientInvite);
     await newClient.getByRole("link", { name: "Accept Client invitation" }).click();
+    await acceptClientSignupAgreements(newClient);
     await expect(newClient.getByLabel("Email")).toHaveValue(credentials!.newClient.email);
     await expect(newClient.getByLabel("Email")).toHaveAttribute("readonly", "");
     await expect(newClient.getByLabel("Invitation code")).toHaveCount(0);

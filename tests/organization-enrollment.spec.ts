@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { acceptClientSignupAgreements } from "./helpers/client-agreements";
 
 const runLiveJourney = process.env.RAVOGE_E2E_ENROLLMENT_RUN === "true";
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
@@ -9,6 +10,7 @@ const gymName = `Ravoge Enrollment E2E ${runId}`;
 async function createAccount(page: import("@playwright/test").Page, role: "coach" | "client", email: string) {
   await expect(page).toHaveURL(new RegExp(`/signup/${role}\\?enrollment=[A-Za-z0-9_-]{43}$`));
   await expect(page.getByRole("heading", { name: `Join ${gymName}` })).toBeVisible();
+  if (role === "client") await acceptClientSignupAgreements(page);
   await page.getByLabel("Full name").fill(`Enrollment ${role} ${runId}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);

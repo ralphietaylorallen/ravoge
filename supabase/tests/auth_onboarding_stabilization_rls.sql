@@ -49,6 +49,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '71000000-0000-0000-0000-000000000003', true);
 select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000003","email":"unaffiliated-client@example.test","role":"authenticated"}', true);
+select public.accept_client_signup_agreements('2026-12-08-v1',true,true);
 select public.register_unaffiliated_account_type('client');
 select public.update_own_profile('{"fullName":"Ready Client","preferredName":"Client","bio":"Ready to join"}'::jsonb);
 

@@ -39,6 +39,9 @@ export default function Home() {
           <span className="visually-hidden">Login</span>
         </Link>
       </div>
+      <Link className="coming-soon-privacy" href="/legal/client-privacy" prefetch={false}>
+        Privacy Notice
+      </Link>
     </main>
   );
 }

@@ -71,6 +71,7 @@ export default async function ClientProfilePage() {
       </details>}
       <AnnouncementPreferences />
       <SessionReportHistory supabase={supabase} organizationId={membership.organization_id} clientId={userId} role="client"/>
+      <Link className={styles.scoreLink} href="/legal/client-privacy">Client Privacy Notice</Link>
     </div>
   </DashboardShell>;
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
+import { ClientAgreementFields } from "@/components/client-agreements";
+import { acceptedClientAgreements } from "@/lib/client-agreements";
 import { signupAction } from "@/app/auth/actions";
 import type { AccountRole } from "@/lib/auth";
 import type { EnrollmentContext } from "@/lib/invitations";
@@ -23,6 +25,18 @@ export function SignupForm({
     status: "idle" as const,
   });
 
+  const [credentialsOpen, setCredentialsOpen] = useState(role !== "client");
+  const fullNameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (role === "client" && credentialsOpen) fullNameRef.current?.focus();
+  }, [credentialsOpen, role]);
+
+  function continueSignup(button: HTMLButtonElement) {
+    const form = button.form;
+    if (!form || !form.reportValidity() || !acceptedClientAgreements(new FormData(form))) return;
+    setCredentialsOpen(true);
+  }
+
   return (
     <>
       {enrollment && (
@@ -33,9 +47,14 @@ export function SignupForm({
       )}
       <form action={formAction} className={styles.form}>
         {enrollmentToken ? <input name="invitationToken" type="hidden" value={enrollmentToken} /> : null}
+        {role === "client" && <ClientAgreementFields />}
+        {!credentialsOpen && <button className={styles.primaryAction} type="button" onClick={event => continueSignup(event.currentTarget)}>
+          Continue to account setup <span aria-hidden="true">→</span>
+        </button>}
+        {credentialsOpen && <>
         <div className={styles.field}>
           <label htmlFor="fullName">Full name</label>
-          <input autoComplete="name" id="fullName" name="fullName" required />
+          <input autoComplete="name" id="fullName" name="fullName" ref={fullNameRef} required />
         </div>
 
         {role === "owner" && !enrollment ? (
@@ -71,6 +90,7 @@ export function SignupForm({
           <span aria-hidden="true">→</span>
         </button>
 
+        </>}
         {state.message && (
           <p
             aria-live="polite"
