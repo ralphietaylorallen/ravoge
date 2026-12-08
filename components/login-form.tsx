@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useState, type FormEvent } from "react";
 
-import { loginAction } from "@/app/auth/actions";
+import { getLoginErrorMessage, PASSWORD_LOGIN_PATH } from "@/lib/login-form";
 
 import styles from "./auth-entry.module.css";
 
@@ -11,17 +11,43 @@ export function LoginForm({
   clientSignupHref,
   invitationEmail,
   invitationToken,
+  initialError,
 }: {
   clientSignupHref?: string;
   invitationEmail?: string;
   invitationToken?: string;
+  initialError?: string;
 }) {
-  const [state, action, pending] = useActionState(loginAction, {
-    status: "idle" as const,
-  });
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState(initialError);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+
+    const form = event.currentTarget;
+    setPending(true);
+    setMessage(undefined);
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new FormData(form),
+      });
+      const result: { destination?: string; error?: string } = await response.json();
+      if (response.ok && result.destination) {
+        window.location.assign(result.destination);
+        return;
+      }
+      setMessage(getLoginErrorMessage(result.error) ?? getLoginErrorMessage("unavailable"));
+    } catch {
+      setMessage(getLoginErrorMessage("unavailable"));
+    }
+    setPending(false);
+  }
 
   return (
-    <form action={action} className={styles.form}>
+    <form action={PASSWORD_LOGIN_PATH} method="post" onSubmit={submit} className={styles.form}>
       {invitationToken ? <input name="invitationToken" type="hidden" value={invitationToken} /> : null}
       <div className={styles.field}>
         <label htmlFor="email">Email</label>
@@ -52,13 +78,9 @@ export function LoginForm({
         <span aria-hidden="true">→</span>
       </button>
 
-      {state.message && (
-        <p
-          aria-live="polite"
-          className={`${styles.formNotice} ${state.status === "error" ? styles.formError : ""}`}
-          role={state.status === "error" ? "alert" : "status"}
-        >
-          {state.message}
+      {message && (
+        <p className={`${styles.formNotice} ${styles.formError}`} role="alert">
+          {message}
         </p>
       )}
 

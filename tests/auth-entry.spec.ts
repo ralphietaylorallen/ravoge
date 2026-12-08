@@ -80,7 +80,13 @@ test("rejected login remains on login and grants no access", async ({
   await page.goto("/login");
   await page.getByLabel("Email").fill("coach@example.com");
   await page.getByLabel("Password").fill("NotARealPassword123!");
-  await page.getByRole("button", { name: "Login" }).click();
+  const submit = page.getByRole("button", { name: "Login" });
+  await expect(page.locator("form").filter({ has: submit })).toHaveAttribute("action", "/auth/login");
+  const response = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/auth/login" && response.request().method() === "POST",
+  );
+  await submit.click();
+  expect((await response).status()).toBe(401);
 
   await expect(page).toHaveURL(/\/login$/);
   await expect(
