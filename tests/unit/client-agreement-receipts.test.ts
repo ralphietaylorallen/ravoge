@@ -28,7 +28,7 @@ test("client agreement receipts are atomic, private, and required for new Client
     `);
     await db.query("insert into auth.users(id,created_at) values ($1,now()-interval '1 day')", [existing]);
     await db.exec(readFileSync(new URL("../../supabase/migrations/20261208161000_client_signup_agreements.sql", import.meta.url), "utf8"));
-    await db.exec(readFileSync(new URL("../../supabase/migrations/20261208174054_check_client_signup_agreements.sql", import.meta.url), "utf8"));
+    await db.exec(readFileSync(new URL("../../supabase/migrations/20261208175006_check_client_signup_agreements.sql", import.meta.url), "utf8"));
     function metadata(version: string) {
       return JSON.stringify({ ravoge_client_agreements: { version, waiver: true, privacy: true } });
     }
