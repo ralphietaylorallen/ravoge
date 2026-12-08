@@ -36,12 +36,19 @@ function harness(valid = true) {
     "@/lib/invitation-email": { sendInvitationEmail: () => { throw new Error("Signup must not send another invitation"); } },
     "@/lib/invitation-input": { normalizeInvitationEmail, parseInvitationEmails, MAX_BULK_INVITATIONS },
   };
-  const source = transpileModule(readFileSync(new URL("../../app/auth/actions.ts", import.meta.url), "utf8"), { compilerOptions: { module: ModuleKind.CommonJS } }).outputText;
-  const exports: Record<string, (...args: unknown[]) => Promise<{ status: string; message?: string }>> = {};
-  new Function("require", "exports", source)((name: string) => {
-    if (!(name in dependencies)) throw new Error(`Unexpected dependency ${name}`);
-    return dependencies[name];
-  }, exports);
+  function load(path: string) {
+    const source = transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), { compilerOptions: { module: ModuleKind.CommonJS } }).outputText;
+    const exports: Record<string, (...args: unknown[]) => Promise<{ status: string; message?: string }>> = {};
+    new Function("require", "exports", source)((name: string) => {
+      if (name === "server-only") return {};
+      if (!(name in dependencies)) throw new Error(`Unexpected dependency ${name}`);
+      return dependencies[name];
+    }, exports);
+    return exports;
+  }
+
+  dependencies["@/lib/auth-request"] = load("../../lib/auth-request.ts");
+  const exports = load("../../app/auth/actions.ts");
   const form = () => {
     const value = new FormData();
     Object.entries({ fullName: "Test Client", email: "client@example.test", password: "SyntheticPassword123", confirmPassword: "SyntheticPassword123", invitationToken: "synthetic-client-token-00000000000000", role: "owner", organizationId: "forged-gym" }).forEach(([key, item]) => value.set(key, item));

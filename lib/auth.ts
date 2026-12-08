@@ -33,13 +33,18 @@ export async function getActiveMemberships(
     .filter(m => m.user_id === userId && m.status === "active" && ["owner", "coach", "client"].includes(m.role));
 }
 
-export async function getActiveMembership(userId: string, authenticatedClient?: SupabaseClient) {
+export async function getMembershipSelection(userId: string, authenticatedClient?: SupabaseClient) {
   const memberships = await getActiveMemberships(userId, authenticatedClient);
   const selection = parseAccessSelection((await cookies()).get(ACCESS_COOKIE)?.value);
-  const selected = selectAuthorizedMembership(memberships, selection);
+  const membership = selectAuthorizedMembership(memberships, selection);
+  return { membership, needsSelection: !membership && memberships.length > 0 };
+}
+
+export async function getActiveMembership(userId: string, authenticatedClient?: SupabaseClient) {
+  const { membership, needsSelection } = await getMembershipSelection(userId, authenticatedClient);
   // Ambiguous access goes to the chooser, never an arbitrary organization.
-  if (!selected && memberships.length) redirect("/access");
-  return selected;
+  if (needsSelection) redirect("/access");
+  return membership;
 }
 
 export async function getAccountType(

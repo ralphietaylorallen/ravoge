@@ -8,7 +8,6 @@ import { redirect } from "next/navigation";
 
 import {
   dashboardForRole,
-  getAccountType,
   getActiveMembership,
   getVerifiedUser,
   onboardingForRole,
@@ -20,10 +19,15 @@ import { normalizeInvitationEmail, parseInvitationEmails, MAX_BULK_INVITATIONS }
 import { clearEnrollmentHandoff, getEnrollmentHandoff } from "@/lib/enrollment";
 import { createClient } from "@/lib/supabase/server";
 import { ACCESS_COOKIE } from "@/lib/access-selection";
-
-const SIGNUP_INVITE_COOKIE = "ravoge_signup_invite";
-const SIGNUP_OWNER_TOKEN_COOKIE = "ravoge_signup_owner_token";
-const SIGNUP_ORGANIZATION_COOKIE = "ravoge_signup_organization";
+import {
+  asString,
+  clearSignupCookies,
+  logAuthError,
+  setSignupCookie,
+  SIGNUP_INVITE_COOKIE,
+  SIGNUP_ORGANIZATION_COOKIE,
+  SIGNUP_OWNER_TOKEN_COOKIE,
+} from "@/lib/auth-request";
 
 export type ActionState = {
   emailDeliveryStatus?: "failed" | "not_configured" | "sent";
@@ -35,19 +39,8 @@ export type ActionState = {
   status: "idle" | "error" | "success";
 };
 
-function asString(value: FormDataEntryValue | null) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function validatePassword(password: string) {
   return password.length >= 8 && /[A-Za-z]/.test(password) && /[0-9]/.test(password);
-}
-
-function logAuthError(scope: string, error: { code?: string; status?: number } | null) {
-  console.error(`[Ravoge auth] ${scope}`, {
-    code: error?.code ?? "unknown",
-    status: error?.status ?? "unknown",
-  });
 }
 
 function signupErrorMessage(error: { code?: string } | null) {
@@ -70,35 +63,6 @@ async function getRequestOrigin() {
     ? "http"
     : "https";
   return `${protocol}://${host}`;
-}
-
-async function setSignupCookie(name: string, value: string) {
-  const cookieStore = await cookies();
-  cookieStore.set(name, value, {
-    httpOnly: true,
-    maxAge: 7 * 24 * 60 * 60,
-    path: "/",
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-  });
-}
-
-async function clearSignupCookies() {
-  const cookieStore = await cookies();
-  cookieStore.delete(SIGNUP_INVITE_COOKIE);
-  cookieStore.delete(SIGNUP_OWNER_TOKEN_COOKIE);
-  cookieStore.delete(SIGNUP_ORGANIZATION_COOKIE);
-  await clearEnrollmentHandoff();
-}
-
-async function destinationForAuthenticatedUser(userId: string, supabase: SupabaseClient) {
-  const membership = await getActiveMembership(userId, supabase);
-  if (membership) return dashboardForRole(membership.role);
-  const accountType = await getAccountType(userId, supabase);
-  if (accountType === "coach" || accountType === "client") {
-    return onboardingForRole(accountType);
-  }
-  return null;
 }
 
 export async function completeSignupProvisioning(
@@ -147,71 +111,6 @@ export async function completeSignupProvisioning(
   if (!membership) return null;
   await clearSignupCookies();
   return membership.role;
-}
-
-export async function loginAction(
-  _state: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const email = asString(formData.get("email")).toLowerCase();
-  const password = asString(formData.get("password"));
-  const enrollment = await getEnrollmentHandoff();
-  const invitationToken = asString(formData.get("invitationToken")) || enrollment?.token || "";
-  if (!email || !password) {
-    return { message: "Enter your email and password.", status: "error" };
-  }
-
-  (await cookies()).delete(ACCESS_COOKIE);
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.user) {
-    if (error) logAuthError("password sign in", error);
-    return { message: "Email or password was not accepted.", status: "error" };
-  }
-
-  if (invitationToken) {
-    const { error: invitationError } = await supabase.rpc(
-      "accept_organization_enrollment",
-      { enrollment_token: invitationToken },
-    );
-    if (invitationError) {
-      logAuthError("existing-user invitation acceptance", invitationError);
-      return { message: "This enrollment is invalid, disabled, belongs to another email, or conflicts with your existing account role.", status: "error" };
-    }
-    await clearEnrollmentHandoff();
-  }
-  let membership = await getActiveMembership(data.user.id, supabase);
-  if (membership) {
-    await clearEnrollmentHandoff();
-    redirect(dashboardForRole(membership.role));
-  }
-
-  const identityDestination = await destinationForAuthenticatedUser(data.user.id, supabase);
-  if (identityDestination) redirect(identityDestination);
-
-  const cookieStore = await cookies();
-  const ownerSignupToken = cookieStore.get(SIGNUP_OWNER_TOKEN_COOKIE)?.value;
-  if (ownerSignupToken) {
-    const { error: ownerError } = await supabase.rpc("complete_owner_signup", {
-      confirmed_gym_name: null,
-      signup_token: ownerSignupToken,
-    });
-    if (!ownerError) {
-      membership = await getActiveMembership(data.user.id, supabase);
-      if (membership) {
-        await clearSignupCookies();
-        redirect(dashboardForRole(membership.role));
-      }
-    } else {
-      logAuthError("owner signup recovery token", ownerError);
-    }
-  }
-
-  const { data: canRecover, error: recoveryError } = await supabase.rpc("has_pending_owner_signup");
-  if (recoveryError) logAuthError("owner recovery lookup", recoveryError);
-  if (canRecover) redirect("/signup/owner/recover");
-
-  redirect("/signup/identity");
 }
 
 export async function signupAction(
