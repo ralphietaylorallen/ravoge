@@ -142,6 +142,7 @@ type PlannedExerciseInput = {
   mode: "reps" | "time";
   durationSeconds: number | null;
   restSeconds: number | null;
+  group: string | null;
 };
 
 function parsePlannedExercises(
@@ -156,15 +157,17 @@ function parsePlannedExercises(
   const notes = getStrings(formData, `${prefix}ExerciseNotes`);
   const durations = getStrings(formData, `${prefix}ExerciseDurationSeconds`);
   const rests = getStrings(formData, `${prefix}ExerciseRestSeconds`);
+  const groups = getStrings(formData, "exerciseGroup");
   const columns = [sets, reps, loads, notes, durations, rests];
 
-  if (names.length < 1 || names.length > 30 || modes.length !== names.length || columns.some((values) => values.length !== names.length)) {
+  if (names.length < 1 || names.length > 30 || modes.length !== names.length || (groups.length && groups.length !== names.length) || columns.some((values) => values.length !== names.length)) {
     return { error: "Add between 1 and 30 complete exercises." };
   }
 
   const exercises: PlannedExerciseInput[] = [];
   for (let index = 0; index < names.length; index += 1) {
     const mode = modes[index] === "time" ? "time" : "reps";
+    const group = groups[index] || null;
     const parsedSets = parsePositiveInteger(sets[index], 100);
     const parsedReps = mode === "time" ? 1 : parsePositiveInteger(reps[index], 1000);
     const parsedDuration = mode === "time" ? parsePositiveInteger(durations[index], 1200) : null;
@@ -172,6 +175,7 @@ function parsePlannedExercises(
     const parsedLoad = loads[index] === "" ? null : Number(loads[index]);
 
     if (
+      (group !== null && !/^[1-9][0-9]?$/.test(group)) ||
       names[index].length < 1 || names[index].length > 120 ||
       parsedSets === null || parsedReps === null ||
       (mode === "time" && parsedDuration === null) ||
@@ -191,6 +195,7 @@ function parsePlannedExercises(
       mode,
       durationSeconds: parsedDuration,
       restSeconds: parsedRest,
+      group,
     });
   }
 

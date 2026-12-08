@@ -67,7 +67,7 @@ export async function createGeneratedWorkoutDraft({
 
   const clientPrescriptions = <Columns extends string>(columns: Columns) => supabase.from("generated_prescriptions").select(columns)
     .eq("organization_id", organizationId).eq("client_user_id", clientId).eq("coach_user_id", userId).neq("id", data);
-  const [intake, recent, approved, saved, sessionContext] = await Promise.all([
+  const [intake, recent, approved, saved, sessionContext, manualPlans] = await Promise.all([
     supabase.from("client_intakes").select("birth_year").eq("id", input.intakeId).eq("organization_id", organizationId)
       .eq("client_user_id", clientId).abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
     clientPrescriptions("original_recommendation").in("status", ["draft", "assigned"])
@@ -79,8 +79,13 @@ export async function createGeneratedWorkoutDraft({
       .eq("status", "draft").not("generation_context->>draftSavedAt", "is", null)
       .order("generation_context->>draftSavedAt", { ascending: false }).limit(8).abortSignal(AbortSignal.timeout(5000)),
     supabase.rpc("get_recent_session_report_context", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("workout_assignments")
+      .select("workout_exercises(exercise_name, library_exercise_id, sets, reps, rest_seconds, sort_order, prescription_details)")
+      .eq("organization_id", organizationId).eq("client_user_id", clientId).eq("coach_user_id", userId)
+      .is("source_prescription_id", null).neq("status", "cancelled")
+      .order("created_at", { ascending: false }).limit(5).abortSignal(AbortSignal.timeout(5000)),
   ]);
-  if (intake.error || recent.error || approved.error || saved.error || sessionContext.error) {
+  if (intake.error || recent.error || approved.error || saved.error || sessionContext.error || manualPlans.error) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     return { ok: false, status: 503, message: "The saved intake, coach edits or recent sessions could not be loaded. Try again." };
   }
@@ -94,6 +99,7 @@ export async function createGeneratedWorkoutDraft({
     recentSessionContext: sessionContext.data,
     age: ageFromBirthYear(intake.data?.birth_year),
     coachWorkoutHistory: coachWorkoutHistory(edited),
+    manualCoachPlans: manualPlans.data ?? [],
     recentDrafts: (recent.data ?? []).filter(row => Array.isArray(row.original_recommendation))
       .map(row => ({ exercises: row.original_recommendation })),
   };

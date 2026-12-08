@@ -18,7 +18,7 @@ export const QUALITY_REPAIR_HINTS = {
   planned_intensity: "Every targetRpe must be at or below trainingAnalysis.intensityCeiling, even when the general experience limit is higher.",
   numeric_load: "Do not include numeric lb loads or percentages in notes/reasons. Leave load selection to the Coach; do not repeat numeric body-composition targets there.",
   turf: "Distance per length must fit the available turf after converting yards/meters correctly.",
-  group: "A group label must have identical block, format, rounds/sets and block duration. Use separate labels for separate groups.",
+  group: "A group label must have identical block, format, rounds/sets and block duration. Use separate labels for separate groups. A superset needs at least two consecutive rows and rest only after the last row.",
   volume: "Use no more than 28 total sets and respect the per-row/experience limits.",
   duration: "Recalculate actual duration using the supplied formula, including rest, unilateral work, transitions and shared blocks. It must reach min(15, requestedDurationMinutes*0.4) minutes and not exceed requestedDurationMinutes plus 3 minutes. Do not just change the declared duration.",
   response_incomplete: "Return a complete compact JSON workout within the output budget; keep prose brief and use only the necessary movement rows.",
@@ -101,6 +101,7 @@ export const QUALITY_RULES = [
   "Raw gym examples are authorized style references, NOT verified templates. Prefer their recognized exercise combinations, sequencing and format signals as the session identity; adapt to this Client. Add only one or two canonical movements when materially helpful. Unknown names and missing source quantities are not executable targets. Never claim a raw source supplied a verified protocol. Choose conservative explicit adapted targets, not invented historical values. No source prose or numerical loads are provided.",
   "Supported formats: straight, superset, circuit, stations, rounds, intervals, EMOM and AMRAP. Rows sharing a group must share format, block, set/round count and block duration. Use distinct group labels for distinct blocks.",
   "Reps are actual reps only for measurement=reps. For time/distance set reps=1 as a compatibility sentinel; prescribe actual workSeconds or distance. Unilateral work must say perSide=true. Never turn carries or ergs into arbitrary repetitions.",
+  "Use a superset when back-to-back movements fit the client’s goal, recovery, movement quality and equipment access. Give the group at least two consecutive exercises, with the same round count. Mix rep and time targets where appropriate. Set restSeconds to zero on all except the last exercise in each superset.",
   "EMOM uses explicit intervalSeconds and sets=number of visits per movement; timed work must leave recovery in the slot. AMRAP uses sets=1 and blockDurationSeconds shared by the group; do not invent a fixed round count. Rounds/circuits use sets=rounds per movement.",
   "Turf distance per length must not exceed the available lane in its stated unit. Sleds require both sled inventory and turf. SkiErg/rower need their specific available type; do not force them into every workout.",
   "Match a plausible duration: sum sets*(reps*4s or workSeconds or distance*2s + restSeconds), double unilateral reps/distance work, plus 30s transitions per row. EMOM uses slot duration; count each AMRAP group's duration once. Stay within the requested duration and avoid implausibly short plans.",
@@ -198,6 +199,18 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     return { libraryExerciseId: e.id, name: e.name, sets: Number(raw.sets), reps: Number(raw.reps), restSeconds: Number(raw.restSeconds), load: null, loadUnit: "lb" as const,
       targetRpe: p.targetRpe, notes: raw.notes, reason: raw.reason, protocol: p };
   });
+  const visitedSupersets = new Set<string>();
+  for (const [index, exercise] of exercises.entries()) {
+    if (exercise.protocol.format !== "superset") continue;
+    const group = exercise.protocol.group;
+    const previous = exercises[index - 1]?.protocol.group === group;
+    const next = exercises[index + 1]?.protocol.group === group;
+    if ((!previous && !next) || (next && exercise.restSeconds !== 0)
+      || (!previous && visitedSupersets.has(group))) {
+      throw new QualityValidationError("group");
+    }
+    visitedSupersets.add(group);
+  }
   if(repeatsRecentDraft({exercises},input))throw new QualityValidationError("repeated_session");
   const seconds = estimateWorkoutSeconds(exercises);
   let provenanceAudit;
