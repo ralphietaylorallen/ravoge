@@ -132,10 +132,12 @@ export function projectQualityContext(input: GenerationInput) {
     todayReadiness: input.todayReadiness ? { answers: input.todayReadiness.answers, hasPain: input.todayReadiness.hasPain, coachDecision: input.todayReadiness.coachDecision } : null,
     publishedStructures: input.references.map((r, index) => {
       const groups = new Map<string, string>();
-      return { referenceKey: `reference_${index + 1}`, goal: r.goal, durationMinutes: r.duration, sourceKind:r.sourceKind??"structured_template",
+      return { referenceKey: `reference_${index + 1}`, goal: r.goal, durationMinutes: r.duration, sourceKind:r.sourceKind??"structured_template", sourceScope: r.sourceScope ?? "gym",
         segments:r.segments?.map(s=>({key:s.key,exerciseKeys:s.exerciseIds.filter(id=>aliases.has(id)).map(id=>aliases.get(id))})),
         ...(r.rawStyle?{rawExample:{protocolsVerified:false,exerciseKeys:r.rawStyle.exerciseIds.filter(id=>aliases.has(id)).map(id=>aliases.get(id)),
-          formats:r.rawStyle.formats.filter(f=>(FORMATS as readonly string[]).includes(f)),terms:r.rawStyle.terms.filter(t=>['per side','each side','tempo','ladder','finisher','warmup','strength','conditioning','power','mobility','percentage'].includes(t))}}:{}),
+          formats:r.rawStyle.formats.filter(f=>(FORMATS as readonly string[]).includes(f)),terms:r.rawStyle.terms.filter(t=>['per side','each side','tempo','ladder','finisher','warmup','strength','conditioning','power','mobility','percentage'].includes(t)),
+          practiceSets:r.rawStyle.practiceSets, practiceReps:r.rawStyle.practiceReps,
+          practiceRestSeconds:r.rawStyle.practiceRestSeconds}}:{}),
         sequence: r.exercises.filter(e => aliases.has(e.libraryExerciseId ?? "")).map(e => {
         if (e.protocol?.group && !groups.has(e.protocol.group)) groups.set(e.protocol.group, `reference_${index + 1}_group_${groups.size + 1}`);
         return { exerciseKey: aliases.get(e.libraryExerciseId ?? ""), sets: e.sets, reps: e.reps, restSeconds: e.restSeconds,

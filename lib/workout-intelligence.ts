@@ -68,13 +68,13 @@ export async function analyzeTrainingIntent(input:GenerationInput,client?:Client
   } catch { return {analysis:ruleAnalysis(input),method:"rules_fallback",cacheHit:false}; }
 }
 
-// Full organization-scoped catalog is searched locally, never sent to OpenAI.
-// Immutable Owner reviews are the cached classification/protocol source; no
-// embeddings, bulk reclassification, raw-import processing or new datastore.
+// Rank compatible gym and coach references locally. The model gets only the
+// chosen reference structures, with anonymous exercise and reference keys.
 export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnalysis) {
   const candidates=new Map(input.candidates.map(c=>[c.id,c]));
   const performance=new Map(input.history.flatMap(w=>w.exercises.filter(e=>e.id&&e.performance).map(e=>[e.id!,e.performance!] as const)));
   const editScore = coachEditScore(input);
+  const recentMoves = new Set(input.recentDrafts?.[0]?.exercises.map(exercise => exercise.libraryExerciseId));
   const objectives:Record<string,string[]>={strength:["strength"],muscle_gain:["hypertrophy"],conditioning:["aerobic_endurance"],athletic_performance:["running_economy","aerobic_endurance"],general_fitness:["general_fitness"],fat_loss:["fat_loss_support"],body_recomposition:["hypertrophy","fat_loss_support"]};
   const ranked = (input.knowledgeCatalog??input.references).map(reference=>{
     if(reference.sourceKind==="raw_reference" && reference.rawStyle) {
@@ -83,6 +83,7 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
       const patterns=[...new Set(ids.map(id=>candidates.get(id)!.pattern))];
       const score=10+(reference.goal===input.goal?100:0)+patterns.reduce((n,p)=>{const rank=analysis.priorityPatterns.indexOf(p);return n+(rank<0?3:24-rank*3);},0)
         +ids.reduce((n,id)=>{const p=performance.get(id);return n+editScore(id)+(p?Math.max(-10,Math.min(6,p.recorded*2-p.problematic*5)):0);},0)
+        +ids.filter(id => !recentMoves.has(id)).length * (recentMoves.size ? 3 : 0)
         +reference.rawStyle.formats.filter(f=>analysis.preferredFormats.includes(f)).length*10
         -(reference.duration?Math.min(30,Math.abs(reference.duration-input.duration)/2):0);
       return {reference:{...reference,rawStyle:{...reference.rawStyle,exerciseIds:ids}},score};
@@ -98,7 +99,8 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
     if(!rows.length || (!overlap && !goalMatch)) return {reference,score:0};
     const methods=new Set(rows.map(e=>e.protocol?.block)),formats=new Set(rows.map(e=>e.protocol?.format??"straight"));
     const score=goalMatch+overlap+analysis.methods.filter(m=>methods.has(m as never)).length*8+analysis.preferredFormats.filter(f=>formats.has(f as never)).length*10-Math.min(30,Math.abs(reference.duration-input.duration)/2)
-      + [...new Set(rows.map(row => row.libraryExerciseId!))].reduce((sum, id) => sum + editScore(id), 0);
+      + [...new Set(rows.map(row => row.libraryExerciseId!))].reduce((sum, id) =>
+        sum + editScore(id) + (recentMoves.size && !recentMoves.has(id) ? 3 : 0), 0);
     return {reference:{...reference,exercises:rows},score};
   }).filter(r=>r.score>0).sort((a,b)=>b.score-a.score||a.reference.id.localeCompare(b.reference.id));
   // Sources are alternative programming examples, not three full sessions to
@@ -106,11 +108,17 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
   // reference volume by the Client's session budget. A longer best match may
   // still be adapted, but is not stacked with additional full-length sources.
   const selected: GenerationInput["references"] = [];
-  let minutes = 0;
-  for (const item of ranked) {
+  const personal = ranked.find(item => item.reference.sourceScope === "coach");
+  const shared = personal && ranked.find(item => item.reference.sourceScope !== "coach");
+  if (personal) selected.push(personal.reference);
+  if (shared) selected.push(shared.reference);
+  let minutes = selected.reduce((total, source) => total + (source.sourceKind === "raw_reference" ? 0 : source.duration), 0);
+  for (const { reference } of ranked) {
     if (selected.length >= 5) break;
-    if (item.reference.sourceKind!=="raw_reference" && selected.length && minutes + item.reference.duration > input.duration) continue;
-    selected.push(item.reference); minutes += item.reference.duration;
+    if (selected.includes(reference)) continue;
+    if (reference.sourceKind !== "raw_reference" && selected.length && minutes + reference.duration > input.duration) continue;
+    selected.push(reference);
+    if (reference.sourceKind !== "raw_reference") minutes += reference.duration;
   }
   return selected;
 }

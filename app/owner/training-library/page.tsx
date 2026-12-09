@@ -35,7 +35,10 @@ export default async function TrainingLibraryPage({ searchParams }: { searchPara
     <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={profile?.full_name ?? "Owner"} role="owner">
       <div className={styles.pageHeading}>
         <div><p className={styles.eyebrow}>Owner workspace</p><h2>Training library</h2></div>
-        <Link className={styles.action} href="/owner/training-library/import">Import workout history</Link>
+        <div className={styles.accessActions}>
+          <Link className={styles.secondaryAction} href="/owner/training-library/coach-uploads">Coach workout uploads</Link>
+          <Link className={styles.action} href="/owner/training-library/import">Import workout history</Link>
+        </div>
       </div>
       <p role="status">{catalogCounts?.referenceEnabled ?? 0} gym references enabled · {catalogCounts?.imported ?? count ?? 0} workouts saved</p>
       <section className={`${styles.panel} ${styles.libraryShell}`}>

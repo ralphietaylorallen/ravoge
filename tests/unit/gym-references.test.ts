@@ -69,3 +69,41 @@ test("a mismatched gym reference supplies exact aliases on the repair attempt", 
   assert.equal(generated.model?.includes("deterministic"), false);
   assert.deepEqual(generated.workout?.sourceReviewIds, ["private-source-123"]);
 });
+
+test("generation blends private coaching style, shared workouts and a compatible addition", async () => {
+  const x = input();
+  const template = x.knowledgeCatalog![0];
+  x.knowledgeCatalog = [
+    { ...template, id: "coach", sourceScope: "coach", rawStyle: {
+      ...template.rawStyle!, exerciseIds: [x.candidates[0].id, x.candidates[1].id], practiceSets: [3], practiceReps: [8],
+    } },
+    { ...template, id: "gym", sourceScope: "gym", goal: "strength",
+      rawStyle: { ...template.rawStyle!, exerciseIds: [x.candidates[2].id] } },
+  ];
+  let calls = 0;
+  const sdk = { responses: { create: async (request: { input: { content: string }[]; instructions: string }) => {
+    calls++;
+    if (calls === 1) return { status: "completed", output_text: JSON.stringify(analysis) };
+    const projected = JSON.parse(request.input[0].content);
+    assert.deepEqual(projected.publishedStructures.map((source: { sourceScope: string }) => source.sourceScope), ["coach", "gym"]);
+    assert.deepEqual(projected.publishedStructures[0].rawExample.practiceSets, [3]);
+    assert.match(request.instructions, /Use applicable coach and shared gym examples together/);
+    const keys = [1, 2, 3, 4].map(index => `exercise_${index}`);
+    return { status: "completed", output_text: JSON.stringify({
+      title: "Mixed strength session",
+      rationale: "Use the personal and shared movements as the strength base with a compatible addition.",
+      durationMinutes: 30,
+      sourceReferenceKeys: ["reference_1", "reference_2"],
+      exercises: keys.map(exerciseKey => ({
+        exerciseKey, sets: 3, reps: 8, restSeconds: 100, notes: "Controlled technique.",
+        reason: "Build a balanced strength session.", protocol: defaultProtocol(),
+      })),
+    }) };
+  } } };
+  const result = await generateIntelligentWorkout(x, sdk as never);
+  assert.ok(result.workout);
+  assert.deepEqual(result.workout.sourceReviewIds, ["coach", "gym"]);
+  assert.equal(result.workout.exercises.length, 4);
+  assert.ok(result.workout.exercises.some(exercise =>
+    !x.knowledgeCatalog!.some(source => source.rawStyle?.exerciseIds.includes(exercise.libraryExerciseId))));
+});
