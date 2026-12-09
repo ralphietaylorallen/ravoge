@@ -42,6 +42,13 @@ export function bookingWorkoutSlot(booking: Pick<CoachBooking, "starts_at" | "ti
   };
 }
 
+export function workoutNowBuilderHref(clientId: string, now: Date, timezone: string, rotation?: number) {
+  const slot = bookingWorkoutSlot({ starts_at: now.toISOString(), timezone });
+  const query = new URLSearchParams({ client: clientId, date: slot.date, time: slot.time.slice(0, 5), edit: rotation === undefined ? "manual" : "saved", from: "now" });
+  if (rotation !== undefined) query.set("rotation", String(rotation));
+  return `/coach/plan-workouts?${query}#workout-editor`;
+}
+
 export function selectTodayWorkout<T extends { status: string; scheduled_time: string | null }>(
   workouts: T[], now: Date, timezone: string,
 ) {

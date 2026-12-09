@@ -41,5 +41,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     return reply({ error: "Ravoge couldn’t load the next saved workout. Try again." }, 503);
   }
   const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved", rotation: String(rotation) });
+  if (body.workoutNow === true) query.set("from", "now");
   return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
 }

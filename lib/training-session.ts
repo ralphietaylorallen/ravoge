@@ -6,6 +6,12 @@ export class IntakeReviewRequired extends Error {
   }
 }
 
+export class TrainingIntakeMissing extends Error {
+  constructor() {
+    super("Complete the client’s intake before generating.");
+  }
+}
+
 export function parseTrainingSession(raw:unknown){
   const body=raw as {readiness?:unknown;painNote?:unknown;painReviewed?:unknown};
   if(!body||!Array.isArray(body.readiness)||body.readiness.length!==5||body.readiness.some(n=>!Number.isInteger(n)||n<1||n>5))throw new Error("Answer today’s five questions before generating.");
@@ -26,7 +32,8 @@ export async function prepareTrainingSession(supabase:SupabaseClient,clientId:st
 
 async function trainingIntakeReview(supabase: SupabaseClient, clientId: string, raw: unknown) {
   const { data, error } = await supabase.rpc("get_workout_generation_readiness", { target_client_user_id: clientId });
-  if (error || typeof data?.intakeId !== "string") throw new Error("Complete the client’s intake before generating.");
+  if (error) throw new Error("The client’s intake could not be loaded. Try again.");
+  if (typeof data?.intakeId !== "string") throw new TrainingIntakeMissing();
   if (!data.needsSafetyReview) return null;
   if ((raw as { intakeReviewed?: unknown })?.intakeReviewed !== true) {
     throw new IntakeReviewRequired();

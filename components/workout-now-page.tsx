@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { CoachClientDirectory } from "@/components/coach-client-directory";
 import { TrainSessionForm } from "@/components/train-session-form";
-import { selectTodayWorkout } from "@/lib/coach-workday";
+import { selectTodayWorkout, workoutNowBuilderHref } from "@/lib/coach-workday";
 import { savedWorkoutPreparation } from "@/lib/workout-preparation";
 import { clientDayLabel } from "@/lib/client-display";
 import { requireRole } from "@/lib/auth";
@@ -97,7 +97,10 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
         {workoutUnavailable && <p role="alert" className={styles.notice}>That workout is unavailable. Choose another workout or open the client’s profile.</p>}
         <section className={workspace.agenda} aria-labelledby="choose-workout">
           <div className={styles.sectionHeading}><h2 id="choose-workout">Select a workout</h2>
-            <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
+            <div className={workspace.actionStrip}>
+              <Link className={workspace.primaryButton} href={workoutNowBuilderHref(client.id, now, timezone)}>Build a Workout</Link>
+              <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
+            </div>
           </div>
           {workouts.length ? <ul className={workspace.agendaList}>{[...workouts]
             .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
@@ -118,7 +121,6 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
         </section>
         {trainingError ? <p role="alert" className={styles.notice}>Intake could not be loaded for generation. Refresh to try again.</p> :
           <TrainSessionForm key={client.id} clientId={client.id} workoutNow hasIntake={!!intake?.data} intakeReviewRequired={intakeRequired} />}
-        <Link className={workspace.secondaryButton} href={`/coach/plan-workouts?client=${client.id}&date=${today}&edit=manual#workout-editor`}>Build a Workout</Link>
       </>}
     </div>
   </DashboardShell>;

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { getActiveMembership, getVerifiedUser } from "@/lib/auth";
-import { selectTodayWorkout } from "@/lib/coach-workday";
+import { selectTodayWorkout, workoutNowBuilderHref } from "@/lib/coach-workday";
 import { createGeneratedWorkoutDraft } from "@/lib/create-workout-draft";
-import { IntakeReviewRequired, prepareTrainingSession, prepareWithoutDailyCheckin } from "@/lib/training-session";
+import { IntakeReviewRequired, prepareTrainingSession, prepareWithoutDailyCheckin, TrainingIntakeMissing } from "@/lib/training-session";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -42,6 +42,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
       (bookingId && workoutId)) return reply({ error: "Choose a valid session or workout." }, 400);
   if ((bookingId || workoutId) && membership.role !== "coach") return reply({ error: "Coach access is required for this session." }, 403);
   const now = new Date();
+  const gymId = membership.organization_id;
+  async function openSavedWorkout() {
+    const [gym, preview] = await Promise.all([
+      supabase.from("organizations").select("timezone").eq("id", gymId).maybeSingle(),
+      supabase.rpc("get_saved_workout_planner_preview", { target_gym_id: gymId, target_client_id: clientId }).abortSignal(AbortSignal.timeout(5000)),
+    ]);
+    if (preview.error?.code === "42501") return reply({ error: "Choose a client assigned to you." }, 403);
+    const timezone = gym.data?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
+    const manualUrl = workoutNowBuilderHref(clientId, now, timezone);
+    if (preview.error) return reply({ error: "Saved workouts could not be loaded.", manualUrl }, 503);
+    if (!preview.data) return reply({ error: "No saved workout matches this client’s current restrictions and equipment.", manualUrl }, 409);
+    const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
+      target_gym_id: gymId, target_client_id: clientId,
+    }).abortSignal(AbortSignal.timeout(5000));
+    if (error || typeof rotation !== "number" || !Number.isSafeInteger(rotation) || rotation < 1) {
+      return reply({ error: "The next saved workout could not be loaded.", manualUrl }, 503);
+    }
+    return reply({ url: workoutNowBuilderHref(clientId, now, timezone, rotation) });
+  }
   if (bookingId) {
     const { data: booking, error } = await supabase.from("bookings")
       .select("starts_at,timezone,status,session_type").eq("id", bookingId)
@@ -65,6 +84,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     if (body?.skipReadiness === true) await prepareWithoutDailyCheckin(supabase, clientId, body);
     else await prepareTrainingSession(supabase, clientId, body, workoutId ?? null);
   } catch (error) {
+    if (quickGeneration && body?.skipReadiness === true && error instanceof TrainingIntakeMissing) return openSavedWorkout();
     return reply({
       error: error instanceof Error ? error.message : "Today’s check-in could not be saved.",
       ...(error instanceof IntakeReviewRequired ? { requiresIntakeReview: true } : {}),
@@ -103,7 +123,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     if (existingWorkout) return reply({ url: `/${membership.role}/clients/${clientId}/workouts/${existingWorkout.id}` }, 200);
   }
   const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: membership.role === "coach", organizationId: membership.organization_id, supabase, userId });
-  if (!result.ok) return reply({ error: result.message }, result.status);
+  if (!result.ok) return quickGeneration && result.canUseSavedWorkout ? openSavedWorkout() : reply({ error: result.message }, result.status);
 
   const suffix = result.generationIssue
     ? `?generationIssue=${encodeURIComponent(result.generationIssue)}`

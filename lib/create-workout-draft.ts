@@ -51,7 +51,7 @@ export async function createGeneratedWorkoutDraft({
   if (scheduled && !error && initial.data?.reused && typeof data === "string") return {ok:true,prescriptionId:data,generationIssue:"",workoutId:initial.data.workoutId ?? undefined};
   if (error || typeof data !== "string") {
     return { ok: false, status: 409,
-      canUseSavedWorkout: Boolean(plannedFor) && (error?.code === "P0002" || isUnavailableProgramming(error?.message)),
+      canUseSavedWorkout: error?.code !== "42501" && (error?.code === "P0002" || isUnavailableProgramming(error?.message)),
       message: "The personalized draft could not be created for this selection.",
     };
   }
@@ -61,11 +61,12 @@ export async function createGeneratedWorkoutDraft({
   }).abortSignal(AbortSignal.timeout(5000));
   if (inputError || !input) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
+    const needsPainReview = inputError?.message.includes("Review the new pain check-in");
     return {
       ok: false,
       status: 409,
-      canUseSavedWorkout: true,
-      message: inputError?.message.includes("Review the new pain check-in")
+      canUseSavedWorkout: !needsPainReview,
+      message: needsPainReview
         ? "Today’s pain check-in needs a Coach decision. Review the readiness recommendation before creating a workout. No workout was assigned."
         : "Training inputs changed or could not be checked. Review the latest intake and try Create workout again. No workout was assigned.",
     };
