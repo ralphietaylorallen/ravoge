@@ -2,19 +2,24 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import { selectTodayWorkout } from "../../lib/coach-workday.ts";
+import { selectTodayWorkout, workoutNowBuilderHref } from "../../lib/coach-workday.ts";
 
 type Workout = { id: string; status: string; scheduled_time: string | null; scheduled_date?: string };
 type Booking = { starts_at: string; timezone: string; status: string; session_type: string };
-type Options = { role?: string; workouts?: Workout[]; workout?: Workout; booking?: Booking; lookupError?: boolean; preparationError?: boolean };
+type Options = { role?: string; workouts?: Workout[]; workout?: Workout; booking?: Booking; lookupError?: boolean; preparationError?: boolean; generationBlocked?: boolean; savedMatch?: boolean; noIntake?: boolean };
 
 const clientId = "ab100000-0000-4000-8000-000000000003";
 const workoutId = "ab100000-0000-4000-8000-000000000004";
 const bookingId = "ab100000-0000-4000-8000-000000000005";
 
-function harness({ role = "coach", workouts = [], workout, booking, lookupError = false, preparationError = false }: Options = {}) {
+function harness({ role = "coach", workouts = [], workout, booking, lookupError = false, preparationError = false, generationBlocked = false, savedMatch = false, noIntake = false }: Options = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
+  class TrainingIntakeMissing extends Error {}
   const supabase = {
+    rpc(name: string, args: unknown) {
+      calls.push({ name, args: [args] });
+      return { async abortSignal() { return { data: name.startsWith("advance_") ? 2 : savedMatch ? { exercises: [{}] } : null, error: null }; } };
+    },
     from(table: string) {
       const q = {
         select() { return q; },
@@ -34,17 +39,20 @@ function harness({ role = "coach", workouts = [], workout, booking, lookupError 
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown, options: { status: number }) => Response.json(body, options) } },
     "@/lib/auth": { getVerifiedUser: async () => ({ supabase, userId: "trainer" }), getActiveMembership: async () => ({ role, organization_id: "gym" }) },
-    "@/lib/coach-workday": { selectTodayWorkout },
+    "@/lib/coach-workday": { selectTodayWorkout, workoutNowBuilderHref },
     "@/lib/create-workout-draft": {
       createGeneratedWorkoutDraft: async (args: unknown) => {
         calls.push({ name: "generate", args: [args] });
+        if (generationBlocked) return { ok: false, status: 409, message: "No personalized plan", canUseSavedWorkout: true };
         return { ok: true, prescriptionId: "draft", generationIssue: "" };
       },
     },
     "@/lib/training-session": {
       IntakeReviewRequired: class extends Error {},
+      TrainingIntakeMissing,
       prepareWithoutDailyCheckin: async (...args: unknown[]) => {
         calls.push({ name: "skip-readiness", args });
+        if (noIntake) throw new TrainingIntakeMissing();
         if (preparationError) throw new Error("Intake review required");
       },
       prepareTrainingSession: async (...args: unknown[]) => {
@@ -108,6 +116,19 @@ test("a coach can generate from the gym library with the daily check-in skipped"
 
   const owner = harness({ role: "owner" });
   assert.equal((await owner.run({ workoutNow: true, skipReadiness: true })).status, 400);
+});
+
+test("Workout Now can review a matching saved draft or promptly open the manual builder", async () => {
+  const saved = harness({ noIntake: true, savedMatch: true });
+  const response = await saved.run({ workoutNow: true, skipReadiness: true });
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).url, /edit=saved&from=now&rotation=2#workout-editor$/);
+  assert.ok(!saved.calls.some(call => call.name === "generate"));
+  const noMatch = harness({ generationBlocked: true });
+  const blocked = await noMatch.run({ workoutNow: true, skipReadiness: true });
+  assert.equal(blocked.status, 409);
+  assert.match((await blocked.json()).manualUrl, /edit=manual&from=now#workout-editor$/);
+  assert.ok(!noMatch.calls.some(call => call.name === "advance_saved_workout_planner_rotation"));
 });
 
 test("starting a booked training session keeps the check-in and draft attached to the booking", async () => {

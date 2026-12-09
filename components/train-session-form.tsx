@@ -28,6 +28,7 @@ export function TrainSessionForm({
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [manualUrl, setManualUrl] = useState("");
   const [pain, setPain] = useState("");
   const [comfort, setComfort] = useState("");
   const [reviewRequired, setReviewRequired] = useState(intakeReviewRequired);
@@ -52,6 +53,7 @@ export function TrainSessionForm({
     }
     setPending(true);
     setMessage("");
+    setManualUrl("");
     try {
       const response = await fetch(`/api/${role}/clients/${clientId}/workouts/generate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -64,6 +66,7 @@ export function TrainSessionForm({
       const result = await response.json();
       if (!response.ok || !result.url) {
         if (result.requiresIntakeReview) setReviewRequired(true);
+        if (quickGeneration && typeof result.manualUrl === "string" && result.manualUrl.startsWith("/coach/plan-workouts?")) setManualUrl(result.manualUrl);
         setMessage(result.error ?? "Workout could not be opened. Try again.");
         return;
       }
@@ -78,9 +81,9 @@ export function TrainSessionForm({
   return <section id="train-session" className={`${styles.operationCard} ${workspace.sessionSection}`} aria-labelledby="session-readiness">
     <h2 id="session-readiness">{quickGeneration ? "Generate a Workout" : coach ? "Check readiness" : workoutNow ? "Workout Now" : "Train today"}</h2>
     {plannedWorkoutTitle && <p className={workspace.muted}>Planned workout · {plannedWorkoutTitle}</p>}
-    {hasIntake ? <form className={styles.form} onSubmit={submit} aria-label={quickGeneration ? "Generate workout" : "Train today — five questions"}>
+    {hasIntake || quickGeneration ? <form className={styles.form} onSubmit={submit} aria-label={quickGeneration ? "Generate workout" : "Train today — five questions"}>
       {quickGeneration && <p className={workspace.muted}>Uses your gym’s loaded workouts, the client’s profile, and your saved edits.</p>}
-      <ReadinessFields optional={quickGeneration}>
+      {hasIntake && <ReadinessFields optional={quickGeneration}>
         <p className={workspace.muted}>Rate each answer from 1 (low or poor) to 5 (high or good).</p>
         <div className={coach ? workspace.readinessQuestions : styles.formColumns}>
           {questions.map((question, index) => {
@@ -106,7 +109,7 @@ export function TrainSessionForm({
         {quickGeneration && <button className={workspace.secondaryButton} disabled={pending} type="submit">
           Save Readiness & Generate
         </button>}
-      </ReadinessFields>
+      </ReadinessFields>}
       {reviewRequired && <label className={styles.checkboxLabel}><input type="checkbox" name="intakeReviewed" required />I reviewed the updated intake and its restrictions. <Link href={`/${role}/clients/${clientId}?tab=intake`}>View intake</Link></label>}
       <button className={coach ? workspace.primaryButton : styles.action} disabled={pending} type="submit" value={quickGeneration ? "skip" : "check-in"} formNoValidate={quickGeneration}>
         {pending ? (plannedWorkoutTitle ? "Opening planned workout…" : "Generating workout…") :
@@ -114,6 +117,7 @@ export function TrainSessionForm({
       </button>
       {pending && <p role="status">{plannedWorkoutTitle ? "Saving readiness and opening workout…" : "Generating…"}</p>}
       {message && <p className={styles.notice} role="alert">{message}</p>}
+      {manualUrl && <Link className={workspace.secondaryButton} href={manualUrl}>Build a Workout</Link>}
     </form> : <>
       <p className={workspace.muted}>Complete the client’s first intake before training.</p>
       <Link className={workspace.secondaryButton} href={`/${role}/clients/${clientId}?tab=intake#intake-evaluation`}>Open Client Intake</Link>

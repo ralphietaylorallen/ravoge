@@ -14,7 +14,7 @@ const asDate = (date: string) => new Date(`${date}T12:00:00Z`);
 const validDate = (date: string) => /^[2-9]\d{3}-\d{2}-\d{2}$/.test(date) &&
   Number.isFinite(asDate(date).getTime()) && asDate(date).toISOString().slice(0, 10) === date;
 export default async function CoachPlanWorkoutsPage({ searchParams }: {
-  searchParams: Promise<{ client?: string; date?: string; time?: string; edit?: string; rotation?: string }>;
+  searchParams: Promise<{ client?: string; date?: string; time?: string; edit?: string; rotation?: string; from?: string }>;
 }) {
   const query = await searchParams;
   const { membership, supabase, userId } = await requireRole("coach");
@@ -39,6 +39,7 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
   const days = Array.from({ length: 7 }, (_, i) => shiftLocalDate(start, i)!);
   const href = (day: string) => `/coach/plan-workouts?client=${selected?.id ?? ""}&date=${day}`;
   const usesSavedWorkout = query.edit === "saved";
+  const workoutNow = query.from === "now";
   const requestedRotation = Number(query.rotation ?? 0);
   const rotation = Number.isSafeInteger(requestedRotation) && requestedRotation >= 0 ? requestedRotation : 0;
   const [workouts, bookings, drafts, equipment, savedPreview] = selected ? await Promise.all([
@@ -139,9 +140,9 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
               ? "Saved workouts couldn’t be loaded. Refresh to try again or add exercises below."
               : "No available saved workout matched this client and gym. Add exercises below."}</p>)}
             {preview && time && (preview.variationCount > 1 ?
-              <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time}:${rotation}`} clients={options} clientId={selected.id} date={date} time={time} today={today} timezone={timezone} another /> :
+              <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time}:${rotation}`} clients={options} clientId={selected.id} date={date} time={time} today={today} timezone={timezone} another workoutNow={workoutNow} /> :
               <p className={workspace.muted}>One saved workout matches this client’s current setup.</p>)}
-            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}-${usesSavedWorkout ? `saved-${rotation}` : "manual"}`} clients={options} defaultClientId={selected.id} defaultDate={date} defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} savedExercises={preview?.exercises} />
+            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}-${usesSavedWorkout ? `saved-${rotation}` : "manual"}`} clients={options} defaultClientId={selected.id} defaultDate={date} defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} savedExercises={preview?.exercises} workoutNow={workoutNow} />
           </details>}
           {!weekError && <details className={workspace.disclosure}>
             <summary>Generate from saved workouts</summary>

@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
 
-export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, another = false }: {
-  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; another?: boolean;
+export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, another = false, workoutNow = false }: {
+  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; another?: boolean; workoutNow?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -31,7 +31,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
     try {
       const response = await fetch(`/api/coach/clients/${form.get("clientId")}/workouts/plan`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), anotherSavedWorkout: another }),
+        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), anotherSavedWorkout: another, workoutNow }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {

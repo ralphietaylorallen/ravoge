@@ -60,7 +60,7 @@ function clientName(clients: ClientOption[], id: string, fallback: string) {
   return clients.find((client) => client.id === id)?.name || fallback;
 }
 
-export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, defaultTime, gymEquipment, gymEquipmentUnavailable, savedExercises }: {
+export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, defaultTime, gymEquipment, gymEquipmentUnavailable, savedExercises, workoutNow = false }: {
   clients: ClientOption[];
   defaultClientId: string;
   defaultDate: string;
@@ -68,6 +68,7 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
   gymEquipment: string[];
   gymEquipmentUnavailable: boolean;
   savedExercises?: SavedPlannerExercise[];
+  workoutNow?: boolean;
 }) {
   const initial: PlannedWorkoutActionState = { status: "idle" };
   const [state, action, pending] = useActionState(planWorkoutAction, initial);
@@ -165,6 +166,7 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
   return <form action={action} onReset={event => event.preventDefault()} className={styles.workoutForm}>
     <div className={styles.formColumns}>
       <input type="hidden" name="clientId" value={primaryClientId} />
+      {workoutNow && <input type="hidden" name="openAfterSave" value="yes" />}
       <label className={styles.field}><span>Date</span><input name="scheduledDate" type="date" defaultValue={defaultDate} required /></label>
       <label className={styles.field}><span>Time</span><input name="scheduledTime" type="time" defaultValue={defaultTime} required /></label>
     </div>
@@ -247,7 +249,7 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
     <div className={styles.reviewFooter}>
       <p>{pairEnabled ? "This saves two linked workouts. The clients train through the same exercise sequence, but each tab keeps its own load, reps, timing, notes and history." : "The client sees this workout on their dashboard as soon as you save."}</p>
       <button className={styles.action} disabled={pending}>
-        {pending ? "Saving…" : pairEnabled ? "Save Paired Workout" : "Save & Keep Planning"}
+        {pending ? "Saving…" : workoutNow ? "Save & Open Workout" : pairEnabled ? "Save Paired Workout" : "Save & Keep Planning"}
       </button>
     </div>
     {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role={state.status === "error" ? "alert" : "status"}>{state.message}</p>}

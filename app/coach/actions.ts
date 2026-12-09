@@ -299,6 +299,7 @@ export async function planWorkoutAction(
   revalidatePath(`/coach/clients/${clientId}`);
   if (secondaryClientId) revalidatePath(`/coach/clients/${secondaryClientId}`);
   revalidatePath("/client");
+  if (formData.get("openAfterSave") === "yes") redirect(`/coach/clients/${clientId}/workouts/${workoutId}?mode=now`);
 
   return {
     status: "success",
