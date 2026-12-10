@@ -52,7 +52,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     const timezone = gym.data?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
     const manualUrl = workoutNowBuilderHref(clientId, now, timezone);
     if (preview.error) return reply({ error: "Saved workouts could not be loaded.", manualUrl }, 503);
-    if (!preview.data) return reply({ error: "No saved workout matches this client’s current restrictions and equipment.", manualUrl }, 409);
+    if (!preview.data) return reply({ error: "Fewer than seven compatible exercises are available from saved workouts and the approved exercise catalog.", manualUrl }, 409);
     const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
       target_gym_id: gymId, target_client_id: clientId,
     }).abortSignal(AbortSignal.timeout(5000));

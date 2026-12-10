@@ -5,14 +5,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { coachWorkoutHistory } from "@/lib/coach-workout-history";
 import { generationSaveIssue } from "@/lib/workout-generation-quality";
 import { type GenerationInput } from "@/lib/workout-generation";
-import { generateIntelligentWorkout, requiresReviewedGymRetry } from "@/lib/workout-intelligence";
+import { generateIntelligentWorkout } from "@/lib/workout-intelligence";
 
 import { ageFromBirthYear } from "@/lib/session-programming";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type GeneratedWorkoutDraftResult =
-  | { ok: true; prescriptionId: string; generationIssue: string; workoutId?: string }
+  | { ok: true; prescriptionId: string; generationIssue: string; workoutId?: string; reused?: boolean }
   | { ok: false; status: number; message: string; canUseSavedWorkout?: boolean };
 
 export async function createGeneratedWorkoutDraft({
@@ -48,7 +48,7 @@ export async function createGeneratedWorkoutDraft({
   const data = scheduled ? initial.data?.prescriptionId : initial.data;
   const error = initial.error;
   if (scheduled && initial.data?.busy) return {ok:false,status:409,message:"This workout is still being prepared. Reopen the plan in a moment."};
-  if (scheduled && !error && initial.data?.reused && typeof data === "string") return {ok:true,prescriptionId:data,generationIssue:"",workoutId:initial.data.workoutId ?? undefined};
+  if (scheduled && !error && initial.data?.reused && typeof data === "string") return {ok:true,prescriptionId:data,generationIssue:"",workoutId:initial.data.workoutId ?? undefined,reused:true};
   if (error || typeof data !== "string") {
     return { ok: false, status: 409,
       canUseSavedWorkout: error?.code !== "42501" && (error?.code === "P0002" || isUnavailableProgramming(error?.message)),
@@ -103,6 +103,7 @@ export async function createGeneratedWorkoutDraft({
   const generationInput: GenerationInput = {
     ...input,
     requireGymProgramming,
+    generatedExerciseCount: 7,
     ...(scheduled && !dayOfSession ? { todayReadiness: null } : {}),
     recentSessionContext: sessionContext.data,
     age: ageFromBirthYear(intake.data?.birth_year),
@@ -122,7 +123,7 @@ export async function createGeneratedWorkoutDraft({
   const result = countError || (count ?? 4) > 3
     ? { workout: null, reason: "unavailable" as const, intelligence: undefined }
     : await generateIntelligentWorkout(generationInput);
-  if((requireGymProgramming || (input as GenerationInput).intakeContext?.version===2) && !result.workout) {
+  if (!result.workout || result.workout.exercises.length !== generationInput.generatedExerciseCount) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     if (countError || count === null) return { ok: false, status: 503, canUseSavedWorkout: true, message: "Ravoge could not check the recent generation count. Try again shortly." };
     if (count > 3) return { ok: false, status: 429, canUseSavedWorkout: true, message: "Wait a minute before trying another workout draft." };
@@ -139,47 +140,23 @@ export async function createGeneratedWorkoutDraft({
       "A verified workout could not be created from compatible gym programming. Review the intake and gym references, then try again. No workout was assigned.";
     return { ok: false, status: retryable ? 503 : 409, canUseSavedWorkout: true, message };
   }
-  // The legacy deterministic fallback reads exact-goal references. If the
-  // wider reviewed catalog has compatible sources but that older shortlist
-  // is empty, do not silently call global programming a gym-informed fallback.
-  // Leave manual creation available and ask for a fresh provider attempt.
-  if (!result.workout && requiresReviewedGymRetry(input as GenerationInput)) {
-    await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
-    return { ok: false, status: 503, canUseSavedWorkout: true, message: "Reviewed gym programming is available, but automated adaptation could not finish. Try Create workout again shortly, or use the manual builder. No generic replacement was assigned." };
-  }
-  let generationIssue = result.reason === "invalid_output"
-    ? `output:${"issue" in result ? result.issue : result.reason}`
-    : "";
-
-  let { error: saveError } = await supabase.rpc("complete_pound_prescription", {
+  const { error: saveError } = await supabase.rpc("complete_pound_prescription", {
     target_prescription_id: data,
     expected_snapshot: input.snapshot,
     proposed_workout: result.workout,
     generation_details: {
-      ...(result.workout ? { model: result.model } : { reason: result.reason }),
+      model: result.model,
       ...("method" in result && result.method ? {method:result.method,providerIssue:result.providerIssue}:{}),
-      ...(result.intelligence ? { intelligence: result.intelligence, sourceReviewIds: result.workout?.sourceReviewIds ?? [] } : {}),
-      ...("evidence" in result && result.evidence ? {evidence:result.evidence,provenanceAudit:result.workout?.provenanceAudit,coachReview:result.workout?.coachReview}:{}),
+      ...(result.intelligence ? { intelligence: result.intelligence, sourceReviewIds: result.workout.sourceReviewIds ?? [] } : {}),
+      ...("evidence" in result && result.evidence ? {evidence:result.evidence,provenanceAudit:result.workout.provenanceAudit,coachReview:result.workout.coachReview}:{}),
     },
   }).abortSignal(AbortSignal.timeout(5000));
 
-  if (saveError && result.workout) {
+  if (saveError) {
     console.warn("[Ravoge generation] database rejected draft", {
       issue: generationSaveIssue(saveError.message),
       code: /^[A-Z0-9]{5}$/.test(saveError.code ?? "") ? saveError.code : "transport",
     });
-    generationIssue = `save:${/^[A-Z0-9]{5}$/.test(saveError.code ?? "") ? saveError.code : "transport"}:${generationSaveIssue(saveError.message)}`;
-    const fallback = requireGymProgramming || requiresReviewedGymRetry(input as GenerationInput) || (input as GenerationInput).knowledgeCounts?.referenceEnabled
-      ? {error:saveError} : await supabase.rpc("complete_pound_prescription", {
-      target_prescription_id: data,
-      expected_snapshot: input.snapshot,
-      proposed_workout: null,
-      generation_details: { reason: "invalid_output" },
-    }).abortSignal(AbortSignal.timeout(5000));
-    saveError = fallback.error;
-  }
-
-  if (saveError) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     return { ok: false, status: 409, canUseSavedWorkout: true, message: "The training snapshot changed or validation failed. Review intake, restrictions and equipment, then create a fresh draft. Nothing was assigned." };
   }
@@ -188,7 +165,7 @@ export async function createGeneratedWorkoutDraft({
     const {error:finishError}=await supabase.rpc("finish_booking_workout_draft",{target_prescription_id:data});
     if(finishError)return {ok:false,status:409,message:"The draft was generated but could not be confirmed. Reopen the scheduled session before trying again."};
   }
-  return { ok: true, prescriptionId: data, generationIssue };
+  return { ok: true, prescriptionId: data, generationIssue: "" };
 }
 
 function isUnavailableProgramming(message = "") {

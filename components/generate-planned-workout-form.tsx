@@ -40,7 +40,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
       }
       router.push(result.url);
     } catch {
-      setError("Connection interrupted. Try again to reopen any draft saved for this time.");
+      setError("Connection interrupted. Check the client’s plan for a saved draft or try again.");
     } finally { setPending(false); }
   }
 

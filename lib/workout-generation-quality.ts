@@ -75,7 +75,7 @@ export function qualitySchemaFor(input: GenerationInput) {
       ...(input.intakeContext?.version===2?{coachReview:{type:"object",additionalProperties:false,required:["goalSupport","weeklyPlan","injuryAdaptations","progression","regression","unresolvedQuestions"],properties:{goalSupport:reviewText,
         weeklyPlan:{type:"array",minItems:input.frequency,maxItems:input.frequency,items:{type:"object",additionalProperties:false,required:["day","focus"],properties:{day:{type:"integer",minimum:1,maximum:input.frequency},focus:reviewText}}},
         injuryAdaptations:{type:"array",maxItems:50,items:reviewText},progression:reviewText,regression:reviewText,unresolvedQuestions:{type:"array",maxItems:10,items:reviewText}}}}:{}),
-      exercises: { ...qualitySchema.properties.exercises, items: { ...row, required:[...row.required,...(input.intakeContext?.version===2?["provenance"]:[])], properties: { ...row.properties,
+      exercises: { ...qualitySchema.properties.exercises, ...(input.generatedExerciseCount ? { minItems: input.generatedExerciseCount, maxItems: input.generatedExerciseCount } : {}), items: { ...row, required:[...row.required,...(input.intakeContext?.version===2?["provenance"]:[])], properties: { ...row.properties,
         ...(input.intakeContext?.version===2?{provenance:provenanceSchema}:{}),
         sets: { ...row.properties.sets, maximum: input.experience === "beginner" ? 3 : 4 },
         protocol: { ...row.properties.protocol, properties: { ...row.properties.protocol.properties,
@@ -158,7 +158,7 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
   const text = (s: unknown, min: number, max: number): s is string => typeof s === "string" && s.trim().length >= min && s.length <= max && !/(https?:|@|kg\b|kilograms?|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b)/i.test(s);
   if (!value || Array.isArray(value) || Object.keys(value).some(k => !["title", "rationale", "durationMinutes", "exercises",...(input.intelligence?["sourceReferenceKeys"]:[]),...(input.intakeContext?.version===2?["coachReview"]:[])].includes(k))
     || !text(value.title, 2, 120) || !text(value.rationale, 2, 2000) || !Number.isInteger(value.durationMinutes) || value.durationMinutes < 20 || value.durationMinutes > input.duration
-    || !Array.isArray(value.exercises) || value.exercises.length < 3 || value.exercises.length > 12) throw new QualityValidationError("header");
+    || !Array.isArray(value.exercises) || (input.generatedExerciseCount && value.exercises.length !== input.generatedExerciseCount) || value.exercises.length < 3 || value.exercises.length > 12) throw new QualityValidationError("header");
   const referenceKeys=input.references.map((_,index)=>`reference_${index+1}`);
   if(input.intakeContext?.version===2) {
     const r=value.coachReview;
