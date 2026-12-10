@@ -19,7 +19,7 @@ test("legacy age, fresh readiness and previous drafts reach private generation w
 test("fresh seven-exercise drafts reject the same sequence with cosmetic rep changes", () => {
  const exercise = { name: "Movement", sets: 2, reps: 8, restSeconds: 60, targetRpe: 6, load: null, notes: "", reason: "" };
  const exercises = Array.from({ length: 7 }, (_, i) => ({ ...exercise, libraryExerciseId: String(i) }));
- const input = { generatedExerciseCount: 7, recentDrafts: [{ exercises }] } as GenerationInput;
+ const input: Pick<GenerationInput, "generatedExerciseCount" | "recentDrafts"> = { generatedExerciseCount: 7, recentDrafts: [{ exercises }] };
  assert.equal(repeatsRecentDraft({ exercises: exercises.map(row => ({ ...row, reps: 9 })) }, input), true);
  assert.equal(repeatsRecentDraft({ exercises: [...exercises.slice(0, 6), { ...exercise, libraryExerciseId: "new" }] }, input), false);
 });

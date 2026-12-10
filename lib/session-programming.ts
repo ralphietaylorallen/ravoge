@@ -12,7 +12,7 @@ export function generationAge(input: Pick<GenerationInput, "age" | "intakeContex
   return null;
 }
 /** Compare executable targets, never names, explanatory prose or row order. */
-export function repeatsRecentDraft(workout:Pick<AssistedWorkout,"exercises">,input:GenerationInput):boolean {
+export function repeatsRecentDraft(workout:Pick<AssistedWorkout,"exercises">,input:Pick<GenerationInput,"recentDrafts"|"generatedExerciseCount">):boolean {
   const signature=(e:NonNullable<GenerationInput["recentDrafts"]>[number]["exercises"][number])=>JSON.stringify([
     e.libraryExerciseId,e.sets,e.reps,e.restSeconds??0,e.protocol?.targetRpe??e.targetRpe??null,
     e.protocol?.block??"main",e.protocol?.format??"straight",e.protocol?.measurement??"reps",e.protocol?.workSeconds??null,
