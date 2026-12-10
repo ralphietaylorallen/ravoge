@@ -25,13 +25,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   }
   if (body.anotherSavedWorkout !== true) {
     const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
-    if (result.ok) {
+    if (result.ok && (!result.reused || result.workoutId)) {
       const base = `/coach/clients/${clientId}`;
       const query = new URLSearchParams({ mode: "plan" });
       if (result.generationIssue) query.set("generationIssue", result.generationIssue);
       return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId ? 200 : 201);
     }
-    if (!result.canUseSavedWorkout) return reply({ error: result.message }, result.status);
+    if (!result.ok && !result.canUseSavedWorkout) return reply({ error: result.message }, result.status);
   }
   const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
     target_gym_id: membership.organization_id, target_client_id: clientId,

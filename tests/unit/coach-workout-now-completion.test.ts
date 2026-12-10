@@ -42,6 +42,8 @@ test("coach finish saves one report and an honest score even when sets are skipp
       $$;
     `);
     await db.exec(await readFile(new URL("../../supabase/migrations/20261208072224_coach_workout_now_completion.sql", import.meta.url), "utf8"));
+    await db.exec("alter table public.workout_sets add column actual_reps integer, add column prescribed_reps integer default 8");
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261210040100_coach_completion_score_range.sql", import.meta.url), "utf8"));
     const org = "00000000-0000-4000-8000-000000000001", coach = "11111111-1111-4111-8111-111111111111";
     const client = "00000000-0000-4000-8000-000000000003", workout = "00000000-0000-4000-8000-000000000004";
     const empty = "00000000-0000-4000-8000-000000000005", full = "00000000-0000-4000-8000-000000000006";
@@ -54,10 +56,12 @@ test("coach finish saves one report and an honest score even when sets are skipp
       "insert into workout_exercises values (1,$1,'{\"block\":\"strength\"}'),(2,$1,'{\"block\":\"warmup\"}'),(3,$2,null),(4,$3,null)",
       [workout, empty, full],
     );
-    await db.exec(`insert into workout_sets values (1,1,now(),'complete','complete','completed'),
-      (2,1,now(),'missed','not_completed','incomplete'),(3,1,null,null,null,null),
+    await db.exec(`insert into workout_sets (id, workout_exercise_id, completed_at, client_result, execution_result, outcome_status) values (1,1,now(),'complete','complete','completed'),
+      (2,1,now(),'complete','complete','completed'),(3,1,null,null,null,null),
       (4,2,now(),'complete','complete','completed'),(5,3,null,null,null,null),
       (6,4,now(),null,'exceeded','completed')`);
+    await db.exec("update workout_sets set actual_reps = 8 where id in (1,4,6)");
+    await db.exec("update workout_sets set actual_reps = 4 where id = 2");
     async function finish(actor: string, id: string, difficulty: number | null = null) {
       await db.exec("set role authenticated");
       try {
@@ -80,7 +84,7 @@ test("coach finish saves one report and an honest score even when sets are skipp
     `);
     assert.equal(reports.rows.length, 3);
     assert.ok(reports.rows.every(row => row.client_user_id === client && row.actual_day));
-    assert.deepEqual(reports.rows.map(row => [row.score.status, row.score.value]), [["scored", 33], ["pending", null], ["scored", 100]]);
+    assert.deepEqual(reports.rows.map(row => [row.score.status, row.score.value]), [["scored", 80], ["scored", 72], ["scored", 96]]);
     assert.equal(reports.rows[0].score.components.completion.eligibleSets, 3);
     assert.equal(reports.rows[0].score.components.completion.recordedSets, 2);
     assert.equal((await db.query<{ completed_at: null | Date }>("select completed_at from workout_sets where id=3")).rows[0].completed_at, null);

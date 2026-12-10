@@ -41,6 +41,7 @@ export type GenerationInput = {
   trainingFocus?: TrainingFocus | null;
   knowledgeCatalog?: GenerationInput["references"];
   requireGymProgramming?: boolean;
+  generatedExerciseCount?: 7;
   knowledgeCounts?: { total: number; approved: number; eligible: number; referenceEnabled?:number };
   intelligence?: { analysis: TrainingAnalysis; method: "openai" | "rules_fallback"; cacheHit: boolean };
   intakeContext?: IntakeContext;
@@ -100,6 +101,7 @@ export function deidentifiedGenerationInput(input: GenerationInput) {
   return {
     rulesVersion: input.schemaVersion === 2 ? "ravoge-quality-2026.2" : PROGRAMMING_RULES_VERSION,
     rules: [...(input.schemaVersion === 2 ? QUALITY_RULES : RULES), ...INDIVIDUAL_PROGRAMMING_RULES],
+    exerciseCount: input.generatedExerciseCount,
     age: generationAge(input),
     intakeRecovery: input.intakeAssessment ? {
       ratings: Object.fromEntries(["sleepQuality", "stress", "recovery", "sorenessFatigue"].map(key => {
@@ -155,7 +157,7 @@ export function validateAssistedWorkout(output: string, input: GenerationInput):
   if (!value || Array.isArray(value) || Object.keys(value).some((key) => !["title", "rationale", "durationMinutes", "exercises"].includes(key))
     || !text(value.title, 2, 120) || !text(value.rationale, 2, 2000)
     || !Number.isInteger(value.durationMinutes) || Number(value.durationMinutes) < 20 || Number(value.durationMinutes) > input.duration
-    || !Array.isArray(value.exercises) || value.exercises.length < 3 || value.exercises.length > 8) throw new Error("invalid_output");
+    || !Array.isArray(value.exercises) || (input.generatedExerciseCount && value.exercises.length !== input.generatedExerciseCount) || value.exercises.length < 3 || value.exercises.length > 8) throw new Error("invalid_output");
   const seen = new Set<string>();
   const exercises = value.exercises.map((raw: unknown) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("invalid_output");
@@ -202,7 +204,9 @@ export async function generateAssistedWorkout(input: GenerationInput, client?: R
             : "")
           + (attempt && repairIssue ? ` The previous output failed the ${repairIssue} constraint. ${QUALITY_REPAIR_HINTS[repairIssue]} All original safety and schema rules still apply.` : ""),
         input: [{ role: "user", content: JSON.stringify({ ...modelInput, repair: attempt ? repairIssue ? { issue: repairIssue, instruction: QUALITY_REPAIR_HINTS[repairIssue], computation:repairContext } : "The previous attempt was rejected or unavailable. Recheck all schema and programming limits. Never invent a missing exercise or load." : null }) }],
-        text: { format: { type: "json_schema", name: "ravoge_reviewed_workout", strict: true, schema: input.schemaVersion === 2 ? qualitySchemaFor(input) : schema } },
+        text: { format: { type: "json_schema", name: "ravoge_reviewed_workout", strict: true, schema: input.schemaVersion === 2 ? qualitySchemaFor(input) : input.generatedExerciseCount ? {
+          ...schema, properties: { ...schema.properties, exercises: { ...schema.properties.exercises, minItems: input.generatedExerciseCount, maxItems: input.generatedExerciseCount } },
+        } : schema } },
       }, { signal: AbortSignal.timeout(Math.min(remaining,input.schemaVersion === 2 ? 18_000 : 14_000)) });
       if (response.status !== "completed" || !response.output_text?.trim()) throw new QualityValidationError("response_incomplete");
       const workout = input.schemaVersion === 2 ? validateQualityWorkout(response.output_text, input) : validateAssistedWorkout(response.output_text, input);

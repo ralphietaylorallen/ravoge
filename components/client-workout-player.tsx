@@ -47,7 +47,7 @@ function PlayerSetForm({ set, exercise, workoutId, locked, expanded, role, subst
         {p?.measurement === "distance" && <label>Actual distance ({p.distanceUnit})<input name="distance" type="number" step="0.5" min={0} max={10000} defaultValue={set.actual_distance ?? p.distance ?? ""} disabled={locked}/></label>}
         <label>Actual load (lb, optional)<input name="load" type="number" step="any" min={0} max={100000} defaultValue={loadInPounds(set.actual_load, set.actual_load_unit) ?? loadInPounds(exercise.load, exercise.load_unit) ?? ""} disabled={locked}/></label>
         <input name="loadUnit" type="hidden" value="lb" />
-        <label>Actual effort (RPE, optional)<input name="rpe" type="number" min={1} max={10} step="0.5" defaultValue={set.actual_rpe ?? ""} disabled={locked}/></label>
+        {role === "coach" ? <input type="hidden" name="rpe" value={set.actual_rpe ?? ""} /> : <label>Actual effort (RPE, optional)<input name="rpe" type="number" min={1} max={10} step="0.5" defaultValue={set.actual_rpe ?? ""} disabled={locked}/></label>}
         {substitutions.length > 0 && <label>Coach-approved substitution<select name="substitutionId" disabled={locked}><option value="">Original exercise</option>{substitutions.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       </div>
       <label className={styles.pain}><input type="checkbox" name="pain" value="yes" defaultChecked={set.pain_reported} disabled={locked}/>Pain or problem — stop if needed and tell your Coach</label>

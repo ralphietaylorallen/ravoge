@@ -191,7 +191,7 @@ export function PrescriptionReviewForm({
             <p className={styles.reviewReason}>Programming: {row.programmingSources?.length ? row.programmingSources.map(source => source.title).join("; ") : "Adapted from the exercise library; gym influences are listed above."}</p>
             {quality && <div className={styles.reviewProtocol}><WorkoutProtocolFields value={row.protocol} library={exerciseOptions} substitutions onMeasurementChange={measurement => setRows(current => current.map(ex => ex.rowId === row.rowId ? { ...ex, reps: measurement === "reps" ? 8 : 1, protocol: { ...(ex.protocol ?? defaultProtocol()), measurement } } : ex))}/></div>}
             </details></div>
-            <button aria-label={`Remove exercise ${index + 1}`} title={rows.length === 1 ? "Keep at least one exercise in the workout" : undefined} className={styles.removeAction} disabled={rows.length === 1} onClick={() => removeExercise(row.rowId)} type="button">Remove</button>
+            <button aria-label={`Delete exercise ${index + 1}`} title={rows.length === 1 ? "Keep at least one exercise in the workout" : undefined} className={styles.removeAction} disabled={rows.length === 1} onClick={() => removeExercise(row.rowId)} type="button">Delete</button>
           </fieldset>
         ))}
       </div>

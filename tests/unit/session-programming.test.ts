@@ -16,6 +16,13 @@ test("legacy age, fresh readiness and previous drafts reach private generation w
  assert.equal(repeatsRecentDraft({exercises:[{...e,reps:9}]},input),false);
  assert.equal(ageFromBirthYear(null,2026),null);
 });
+test("fresh seven-exercise drafts reject the same sequence with cosmetic rep changes", () => {
+ const exercise = { name: "Movement", sets: 2, reps: 8, restSeconds: 60, targetRpe: 6, load: null, notes: "", reason: "" };
+ const exercises = Array.from({ length: 7 }, (_, i) => ({ ...exercise, libraryExerciseId: String(i) }));
+ const input = { generatedExerciseCount: 7, recentDrafts: [{ exercises }] } as GenerationInput;
+ assert.equal(repeatsRecentDraft({ exercises: exercises.map(row => ({ ...row, reps: 9 })) }, input), true);
+ assert.equal(repeatsRecentDraft({ exercises: [...exercises.slice(0, 6), { ...exercise, libraryExerciseId: "new" }] }, input), false);
+});
 test("every normal generation needs five bounded answers and a pain review when indicated",()=>{
  for(const raw of [null,{}, {readiness:[3,3,3,3]}, {readiness:[0,3,3,3,3]},{readiness:[3,3,3,3,6]},{readiness:[3,3,2,3,3]},{readiness:[3,3,3,3,3],painNote:"new pain"}])assert.throws(()=>parseTrainingSession(raw));
  assert.deepEqual(parseTrainingSession({readiness:[3,3,2,3,3],painReviewed:true}).answers,[3,3,2,3,3]);

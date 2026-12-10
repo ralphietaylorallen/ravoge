@@ -19,5 +19,9 @@ export function repeatsRecentDraft(workout:Pick<AssistedWorkout,"exercises">,inp
     e.protocol?.distance??null,e.protocol?.distanceUnit??null,e.protocol?.perSide??false,e.protocol?.intervalSeconds??null,e.protocol?.blockDurationSeconds??null,
   ]);
   const current=workout.exercises.map(signature).sort().join("|");
-  return (input.recentDrafts??[]).some(d=>d.exercises.length===workout.exercises.length&&d.exercises.map(signature).sort().join("|")===current);
+  return (input.recentDrafts ?? []).some(draft =>
+    draft.exercises.length === workout.exercises.length &&
+    (draft.exercises.map(signature).sort().join("|") === current ||
+      (!!input.generatedExerciseCount && draft.exercises.every((exercise, index) =>
+        exercise.libraryExerciseId === workout.exercises[index].libraryExerciseId))));
 }

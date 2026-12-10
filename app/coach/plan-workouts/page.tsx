@@ -138,7 +138,7 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
               Check the client’s restrictions and equipment, and set weights as needed.
             </p> : <p role="status" className={workspace.muted}>{savedPreview?.error
               ? "Saved workouts couldn’t be loaded. Refresh to try again or add exercises below."
-              : "No available saved workout matched this client and gym. Add exercises below."}</p>)}
+              : "Ravoge needs seven compatible exercises and a saved workout source to build a draft. Add exercises below."}</p>)}
             {preview && time && (preview.variationCount > 1 ?
               <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time}:${rotation}`} clients={options} clientId={selected.id} date={date} time={time} today={today} timezone={timezone} another workoutNow={workoutNow} /> :
               <p className={workspace.muted}>One saved workout matches this client’s current setup.</p>)}

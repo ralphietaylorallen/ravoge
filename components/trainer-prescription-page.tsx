@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
+import { GeneratePlannedWorkoutForm } from "@/components/generate-planned-workout-form";
 import { PrescriptionReviewForm, type RecommendationExercise } from "@/components/prescription-review-form";
 import { requireRole } from "@/lib/auth";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
@@ -86,6 +87,10 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
         {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment weights are unconfirmed. Confirm any starting load marked for review before assigning.</p>}</>}
     </section>
     </details>
+    {role === "coach" && plannedDate && plannedTime && !bookingId && <GeneratePlannedWorkoutForm
+      clients={[{ id: clientId, name: client.full_name }]} clientId={clientId} date={plannedDate} time={plannedTime.slice(0, 5)}
+      today={localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
+      timezone={organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE} another />}
     <PrescriptionReviewForm automaticTitle={role === "coach"} returnToPlan={returnToPlan} returnToSession={role === "coach" && preparing && !!bookingId && !returnToPlan}
       scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
       weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
