@@ -15,10 +15,10 @@ export function IntakeGoals({ initialGoal, initial = {}, birthYear, experience, 
       <fieldset className={local.goals}><legend>What is your goal? Choose one goal.</legend>
         {INTAKE_GOALS.map(([value,label],index)=><label key={value} className={goal===value?local.selected:undefined}>
           <input type="radio" name="primaryGoal" value={value} required checked={goal===value} onChange={()=>setGoal(value)}/>
-          <span aria-hidden="true">{["◎","↗","◇"][index]}</span>{label}
+          <span aria-hidden="true">{["◎","↗","◈","◇"][index]}</span>{label}
         </label>)}
       </fieldset>
-      {goal && <label className={styles.field} key={goal}>{goal==="fat_loss"?"Target weight or another measure of success (optional)":goal==="muscle_gain"?"Overall development or areas you want to develop":"Movements or activities you want to perform more comfortably"}
+      {goal && <label className={styles.field} key={goal}>{goal==="fat_loss"?"Target weight or another measure of success (optional)":goal==="muscle_gain"?"Overall development or areas you want to develop":goal==="body_recomposition"?"What changes in strength or body composition would you like to see?":"Movements or activities you want to perform more comfortably"}
         <textarea name="goalTarget" maxLength={2000} defaultValue={goal===initialGoal?initial.goalTarget:""}/></label>}
       {goal==="fat_loss" && <label className={styles.field}>Target weight (lb, optional)<input type="number" name="goalWeightLb" min={44} max={1100} step="any" defaultValue={initialGoal==="fat_loss"?poundsInputFromCanonical(targetWeightKg):""}/></label>}
       <div className={styles.formColumns}>

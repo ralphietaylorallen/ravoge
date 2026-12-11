@@ -16,6 +16,7 @@ test("saved previews rotate through distinct exercise lists without changing on 
       create role authenticated;
       grant usage on schema private to authenticated;
       create type public.organization_role as enum ('coach');
+      create type public.training_library_status as enum ('review','draft','published');
       create table public.organizations (id uuid primary key);
       create table public.profiles (id uuid primary key);
       create table public.client_intakes (id uuid, organization_id uuid, client_user_id uuid, version integer, primary_goal text);
@@ -24,7 +25,7 @@ test("saved previews rotate through distinct exercise lists without changing on 
         difficulty text, measurement text, default_set_min integer, default_rep_min integer
       );
       create table public.training_library_items (
-        id uuid, title text, organization_id uuid, status text, reference_enabled boolean,
+        id uuid, title text, organization_id uuid, status public.training_library_status, reference_enabled boolean,
         generation_excluded boolean, reference_deleted_at timestamptz, reference_signature jsonb, created_at timestamptz
       );
       create table public.training_library_reviews (
@@ -67,6 +68,27 @@ test("saved previews rotate through distinct exercise lists without changing on 
     assert.equal(second.title, "Second draft");
     assert.deepEqual(await preview(rotation), second);
     assert.deepEqual(await preview(await advance()), first);
+    await db.exec(`
+      reset role;
+      create function private.available_coach_workout_references(uuid)
+      returns table(id uuid, source_scope text, signature jsonb, activated_at timestamptz)
+      language sql stable as $$ select null::uuid, null::text, null::jsonb, null::timestamptz where false $$;
+    `);
+    await db.exec(readFileSync(new URL("../../supabase/migrations/20261211160934_rotate_seven_exercise_workouts.sql", import.meta.url), "utf8"));
+    assert.equal(await preview(3), null, "Never return a short draft when fewer than seven movements are compatible");
+    await db.exec(`
+      insert into public.exercise_library
+      select gen_random_uuid(), exercise, true, null, '{}', 'beginner', 'reps', 2, 8
+      from unnest(array['Dead Bug', 'Side Plank', 'Calf Raise', 'Wall Push Up']) as exercise;
+      set role authenticated;
+    `);
+    const exercises = async (rotation: number) => (await preview(rotation) as unknown as { exercises: { name: string }[] }).exercises.map(row => row.name);
+    const third = await exercises(await advance());
+    assert.equal(new Set(third).size, 7);
+    const fourth = await exercises(await advance());
+    assert.equal(new Set(fourth).size, 7);
+    assert.notDeepEqual([...third].sort(), [...fourth].sort());
+    assert.deepEqual(await exercises(4), fourth);
     await assert.rejects(advance(otherClient), { code: "42501" });
     await assert.rejects(db.query("select * from private.saved_workout_planner_rotations"), { code: "42501" });
   } finally {

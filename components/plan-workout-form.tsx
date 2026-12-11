@@ -241,7 +241,7 @@ export function PlanWorkoutForm({ clients, defaultClientId, defaultDate, default
         <label className={styles.field}><span>{pairEnabled ? "Type · shared" : "Type"}</span><select name="exerciseMode" value={row.mode} onChange={(event) => updateSharedRow(row.id, { mode: event.target.value as ExerciseRow["mode"] })}><option value="reps">Reps</option><option value="time">Timed</option></select></label>
         {activeClient === "primary" || !pairEnabled ? prescriptionFields("primary", row, first, continues, grouped) : hiddenPrescription("primary", row, first, continues)}
         {pairEnabled && (activeClient === "secondary" ? prescriptionFields("secondary", row, first, continues, grouped) : hiddenPrescription("secondary", row, first, continues))}
-        <button className={styles.removeAction} type="button" disabled={rows.length === 1} onClick={() => removeExercise(row.id)}>Remove</button>
+        <button className={styles.removeAction} type="button" disabled={rows.length === 1} onClick={() => removeExercise(row.id)}>Delete</button>
       </fieldset>;
       })}
     </div>

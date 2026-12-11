@@ -13,7 +13,7 @@ const cache = new Map<string,{ expires:number; collection:EvidenceCollection }>(
 /** Closed vocabulary only: never pass notes, names, dates, IDs, or medical prose to public search. */
 export function researchContext(input:GenerationInput) {
   const age=generationAge(input);
-  return { goal:["fat_loss","muscle_gain","mobility"].includes(input.goal)?input.goal:"general_fitness",
+  return { goal:["fat_loss","muscle_gain","body_recomposition","mobility"].includes(input.goal)?input.goal:"general_fitness",
     ageBand:typeof age==="number" ? age>=65?"older_adult":"adult" : "adult_age_unspecified",
     experience:["beginner","intermediate","advanced"].includes(input.experience)?input.experience:"unspecified",
     regions:[...new Set((input.injurySpots??[]).map(s=>s.region))].sort(),
@@ -29,14 +29,26 @@ export function reviewedExerciseEvidence(input: GenerationInput): EvidenceCollec
       input.restrictions.hasInjuries || input.restrictions.hasPain || input.restrictions.hasLimitations ||
       Boolean(intake?.limitations || intake?.injuries || intake?.clinicianNotes)) return null;
 
+  const [resistance, adultActivity, olderActivity, dietaryWeightLoss] = reviewed.sources;
+  const sources: Omit<ExerciseEvidence, "id" | "retrievedAt">[] = [{
+    ...resistance, publishedAt: "2026-04-01", recommendations: [...reviewed.principles],
+    applicability: "General resistance-training guidance for healthy adults, adjusted to readiness and recorded training.",
+    limitations: ["Does not establish individualized injury clearance or support a clinical substitution."],
+  }, {
+    ...(age >= 65 ? olderActivity : adultActivity), publishedAt: age >= 65 ? "2025-12-04" : "2023-12-20",
+    recommendations: ["Build weekly aerobic activity and strength work from current capacity.", ...(age >= 65 ? ["Include balance activity appropriate to ability."] : [])],
+    applicability: "Population guidance for healthy activity across the whole week.",
+    limitations: ["General benchmarks do not set an individual starting dose."],
+  }];
+  if (input.goal === "fat_loss" || input.goal === "body_recomposition") sources.push({
+    ...dietaryWeightLoss, publishedAt: "2025-09-02",
+    recommendations: ["Retain resistance training during dietary weight loss to help preserve fat-free mass."],
+    applicability: "Trials in adults with overweight or obesity undergoing dietary weight loss.",
+    limitations: ["Does not establish this client's weight category or guarantee simultaneous fat loss and muscle gain."],
+  });
   return {
     version: "retrieved-v1", mode: "reviewed_cache", cacheHit: true, queryContext: researchContext(input),
-    sources: [{
-      ...reviewed.sources[0], id: "evidence_1", publishedAt: "2026-04-01", retrievedAt: `${reviewed.reviewedAt}T00:00:00Z`,
-      recommendations: [...reviewed.principles],
-      applicability: "General resistance-training guidance for healthy adults, adjusted to this client's readiness and recorded training.",
-      limitations: ["Does not establish individualized injury clearance or support a clinical substitution."],
-    }],
+    sources: sources.map((source, index) => ({ ...source, id: `evidence_${index + 1}`, retrievedAt: `${reviewed.reviewedAt}T00:00:00Z` })),
   };
 }
 export function allowedEvidenceUrl(raw:string) {

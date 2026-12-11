@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { CoachClientDirectory } from "@/components/coach-client-directory";
 import { TrainSessionForm } from "@/components/train-session-form";
-import { selectTodayWorkout, workoutNowBuilderHref } from "@/lib/coach-workday";
+import { coachClientIntakeHref, selectTodayWorkout, workoutNowBuilderHref } from "@/lib/coach-workday";
 import { savedWorkoutPreparation } from "@/lib/workout-preparation";
 import { clientDayLabel } from "@/lib/client-display";
 import { requireRole } from "@/lib/auth";
@@ -100,6 +100,7 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
             <div className={workspace.actionStrip}>
               <Link className={workspace.primaryButton} href={workoutNowBuilderHref(client.id, now, timezone)}>Build a Workout</Link>
               <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
+              <Link className={workspace.secondaryButton} href={coachClientIntakeHref(client.id)}>Intake</Link>
             </div>
           </div>
           {workouts.length ? <ul className={workspace.agendaList}>{[...workouts]
@@ -113,9 +114,13 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
           {!!drafts?.data?.length && <ul className={workspace.agendaList}>{drafts.data.map(draft => {
             const saved = savedWorkoutPreparation(draft.generation_context?.coachDraft);
             const date = draft.generation_context?.plannedDate ?? saved?.scheduledDate;
-            return <li key={draft.id}><Link className={`${workspace.agendaRow} ${workspace.workoutOption}`} href={`${clientPath}/prescriptions/${draft.id}`}>
+            const stale = draft.generation_context?.intakeReviewRequired === true;
+            const href = stale && date && draft.generation_context?.plannedTime
+              ? `/coach/plan-workouts?client=${client.id}&date=${date}&time=${String(draft.generation_context.plannedTime).slice(0, 5)}#generate-workout`
+              : stale ? "#train-session" : `${clientPath}/prescriptions/${draft.id}`;
+            return <li key={draft.id}><Link className={`${workspace.agendaRow} ${workspace.workoutOption}`} href={href}>
               <span className={workspace.rowDetails}><strong>{saved?.title ?? draft.title}</strong><small>{date ? clientDayLabel(date) : "Draft"}</small></span>
-              <span className={workspace.rowAction}>Review Draft <span aria-hidden="true">›</span></span>
+              <span className={workspace.rowAction}>{stale ? "Regenerate for updated intake" : "Review Draft"} <span aria-hidden="true">›</span></span>
             </Link></li>;
           })}</ul>}
         </section>

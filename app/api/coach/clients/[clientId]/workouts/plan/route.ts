@@ -23,15 +23,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   if (typeof body?.date !== "string" || !validLocalDate(body.date) || typeof body?.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
     return reply({ error: "Choose a valid date and time." }, 400);
   }
+  const durationMinutes = body.durationMinutes;
+  if (durationMinutes !== undefined && durationMinutes !== 45 && durationMinutes !== 60) {
+    return reply({ error: "Choose a 45- or 60-minute session." }, 400);
+  }
   if (body.anotherSavedWorkout !== true) {
-    const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, plannedFor: { date: body.date, time: body.time }, supabase, userId });
+    const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id,
+      plannedFor: { date: body.date, time: body.time, ...(durationMinutes ? { durationMinutes } : {}) },
+      ...(body.regenerate === true ? { regenerate: true } : {}), supabase, userId });
     if (result.ok) {
       const base = `/coach/clients/${clientId}`;
       const query = new URLSearchParams({ mode: "plan" });
       if (result.generationIssue) query.set("generationIssue", result.generationIssue);
-      return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId ? 200 : 201);
+      return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId || result.reused ? 200 : 201);
     }
-    if (!result.canUseSavedWorkout) return reply({ error: result.message }, result.status);
+    if (durationMinutes || body.regenerate === true || !result.canUseSavedWorkout) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
   }
   const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
     target_gym_id: membership.organization_id, target_client_id: clientId,

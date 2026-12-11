@@ -83,7 +83,12 @@ test("player guidance preserves straight sets and round-by-round grouped movemen
   for (const format of ["emom", "circuit"] as const) {
     assert.deepEqual(orderedPlayerSets([exercise("warmup", "straight"), exercise("a", format, "A"), exercise("b", format, "A"), exercise("finish", "straight")]).map(s => s.set.id), ["warmup1", "warmup2", "a1", "b1", "a2", "b2", "finish1", "finish2"]);
   }
+  const first = exercise("a", "circuit", "A");
+  const withExtra = { ...first, workout_sets: [...first.workout_sets, { id: "extra", set_number: 3, coach_added: true }] };
+  const long = { ...exercise("b", "circuit", "A"), workout_sets: [1, 2, 3, 4].map(n => ({ id: `b${n}`, set_number: n })) };
+  assert.deepEqual(orderedPlayerSets([withExtra, long]).map(s => s.set.id), ["a1", "b1", "a2", "b2", "b3", "b4", "extra"]);
   assert.ok(protocolTarget(6, 1, { ...defaultProtocol("time"), format: "emom", group: "A", intervalSeconds: 60 }).startsWith("6 visits"));
+  assert.doesNotMatch(protocolTarget(3, 8, defaultProtocol(), false), /RPE/);
 });
 
 test("quality rejection diagnostics identify constraints without relaxing them", () => {

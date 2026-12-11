@@ -42,6 +42,11 @@ export function bookingWorkoutSlot(booking: Pick<CoachBooking, "starts_at" | "ti
   };
 }
 
+export function bookedWorkoutDuration(booking: Pick<CoachBooking, "starts_at" | "ends_at">) {
+  const minutes = (Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000;
+  return minutes === 45 || minutes === 60 ? minutes : undefined;
+}
+
 export function workoutNowBuilderHref(clientId: string, now: Date, timezone: string, rotation?: number) {
   const slot = bookingWorkoutSlot({ starts_at: now.toISOString(), timezone });
   const query = new URLSearchParams({ client: clientId, date: slot.date, time: slot.time.slice(0, 5), edit: rotation === undefined ? "manual" : "saved", from: "now" });
@@ -132,4 +137,8 @@ export function coachWorkday(bookings: CoachBooking[], workouts: CoachWorkout[],
   const actionable = items.filter(item => !item.completed);
   const focus = actionable.find(item => item.active) ?? actionable.find(item => item.upcoming) ?? actionable[0];
   return { focus, queued: actionable.filter(item => item.id !== focus?.id), completed: items.filter(item => item.completed) };
+}
+
+export function coachClientIntakeHref(clientId: string) {
+  return `/coach/clients/${clientId}?tab=intake#intake-evaluation`;
 }

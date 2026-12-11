@@ -1,4 +1,5 @@
 import "server-only";
+import { PROGRAM_BLOCKS, programBlockLabel } from "./client-training-program.ts";
 import { repeatsRecentDraft } from "./session-programming.ts";
 import { kilogramsToPounds } from "./weight-units.ts";
 import { generatedWeightTextIsLoadFree } from "./equipment-weights.ts";
@@ -6,11 +7,15 @@ import type { GenerationInput, AssistedWorkout } from "./workout-generation.ts";
 import { BLOCKS, FORMATS, estimateWorkoutSeconds, validateProtocol, type WorkoutProtocol } from "./workout-protocol.ts";
 import { programmingEvidence } from "./programming-evidence.ts";
 import { provenanceSchema, validateWorkoutProvenance, type RowProvenance } from "./workout-provenance.ts";
+import { isMobilityExercise, isProgramAnchor, programRecoveryFinish, projectProgrammingLibrary } from "./programming-library.ts";
+import { matchTrainingWorkoutExamples } from "./training-workout-examples.ts";
+import { matchWorkoutBlocks } from "./workout-block-selection.ts";
+import { rankProgramFinishers } from "./workout-variation.ts";
 
 // Fixed application-owned diagnostics only: never retain or echo rejected model
 // text, client information, request bodies or provider exception messages.
 export const QUALITY_REPAIR_HINTS = {
-  repeated_session: "This repeats a previous draft’s executable targets unchanged. Use recorded performance and today’s recovery to choose a purposeful progression, regression, weekly emphasis or compatible accessory change. Preserve useful main lifts; do not change only prose, order or title. Keep all safety, source and duration limits.",
+  repeated_session: "Choose an exercise lineup absent from previousExerciseLineups. Keep the assigned phase, weekly emphasis, useful anchor lifts and dose. Replace a compatible warm-up, mobility, accessory or finisher movement. Changing titles, order or reps alone is insufficient. Keep all safety, source and duration limits.",
   header: "Use the exact schema; durationMinutes must be between 20 and requestedDurationMinutes.",
   row_shape: "Use only the declared exercise-row fields and supplied exercise aliases.",
   protocol: "Complete every protocol field. Time uses workSeconds only; distance uses distance only; reps uses neither. Grouped formats need a group. EMOM work must be shorter than its interval; AMRAP needs a block duration.",
@@ -18,9 +23,11 @@ export const QUALITY_REPAIR_HINTS = {
   planned_intensity: "Every targetRpe must be at or below trainingAnalysis.intensityCeiling, even when the general experience limit is higher.",
   numeric_load: "Do not include numeric lb loads or percentages in notes/reasons. Leave load selection to the Coach; do not repeat numeric body-composition targets there.",
   turf: "Distance per length must fit the available turf after converting yards/meters correctly.",
+  recovery_finish: "Use a low-fatigue cooldown in a recovery session. Do not add a metabolic finisher.",
+  program_structure: "Use ten distinct movements in order: at least two warm-up rows, then Block A with a main movement and one relevant mobility movement if available, accessory Block B, and a short finisher or cooldown. Use another appropriate mobility option in the warm-up when available.",
   group: "A group label must have identical block, format, rounds/sets and block duration. Use separate labels for separate groups. A superset needs at least two consecutive rows and rest only after the last row.",
   volume: "Use no more than 28 total sets and respect the per-row/experience limits.",
-  duration: "Recalculate actual duration using the supplied formula, including rest, unilateral work, transitions and shared blocks. It must reach min(15, requestedDurationMinutes*0.4) minutes and not exceed requestedDurationMinutes plus 3 minutes. Do not just change the declared duration.",
+  duration: "Use timingBudget and the supplied formula. Adjust actual work and rest to meet the specified minimum and maximum, preserving restrictions, effort limits and the phase. Do not just change the declared duration.",
   response_incomplete: "Return a complete compact JSON workout within the output budget; keep prose brief and use only the necessary movement rows.",
   response_json: "Return exactly one complete JSON object matching the schema, with no surrounding prose or markdown. Keep the workout compact and all original constraints intact.",
   references: "Pick an applicable publishedStructures entry before choosing the exercises. Use its referenceKey in sourceReferenceKeys and use matching exercise aliases from its sequence or rawExample.exerciseKeys in the workout. Credit each reference once. Every credited raw example must contribute a movement. If the credited sources together offer three or more movements, at most two workout rows may use other movements. When no references are supplied, return an empty array.",
@@ -65,24 +72,35 @@ export const qualitySchema = {
     } },
   },
 };
+function effortCeiling(input: GenerationInput) {
+  return Math.min(input.experience === "beginner" ? 7 : 8, input.intelligence?.analysis.intensityCeiling ?? 8,
+    input.programSession?.decision?.effortCeiling ?? 8);
+}
+function workoutTimingBudget(input: GenerationInput) {
+  const scheduledSeconds = (input.scheduledDurationMinutes ?? 0) * 60;
+  return scheduledSeconds
+    ? { minimumEstimatedSeconds: scheduledSeconds - 59, maximumEstimatedSeconds: scheduledSeconds }
+    : { minimumEstimatedSeconds: Math.min(15, input.duration * 0.4) * 60, maximumEstimatedSeconds: input.duration * 60 + 180 };
+}
 export function qualitySchemaFor(input: GenerationInput) {
   const row = qualitySchema.properties.exercises.items;
-  const ceiling = Math.min(input.experience === "beginner" ? 7 : 8, input.intelligence?.analysis.intensityCeiling ?? 8);
+  const ceiling = effortCeiling(input);
   const reviewText={type:"string",minLength:5,maxLength:500};
   return { ...qualitySchema,
     required: [...qualitySchema.required,...(input.intelligence?["sourceReferenceKeys"]:[]),...(input.intakeContext?.version===2?["coachReview"]:[])],
     properties: { ...qualitySchema.properties,
+      ...(input.scheduledDurationMinutes ? { durationMinutes: { type: "integer", enum: [input.scheduledDurationMinutes] } } : {}),
       ...(input.intakeContext?.version===2?{coachReview:{type:"object",additionalProperties:false,required:["goalSupport","weeklyPlan","injuryAdaptations","progression","regression","unresolvedQuestions"],properties:{goalSupport:reviewText,
         weeklyPlan:{type:"array",minItems:input.frequency,maxItems:input.frequency,items:{type:"object",additionalProperties:false,required:["day","focus"],properties:{day:{type:"integer",minimum:1,maximum:input.frequency},focus:reviewText}}},
         injuryAdaptations:{type:"array",maxItems:50,items:reviewText},progression:reviewText,regression:reviewText,unresolvedQuestions:{type:"array",maxItems:10,items:reviewText}}}}:{}),
-      exercises: { ...qualitySchema.properties.exercises, items: { ...row, required:[...row.required,...(input.intakeContext?.version===2?["provenance"]:[])], properties: { ...row.properties,
+      exercises: { ...qualitySchema.properties.exercises, ...(input.generatedExerciseCount ? { minItems: input.generatedExerciseCount, maxItems: input.generatedExerciseCount } : {}), items: { ...row, required:[...row.required,...(input.intakeContext?.version===2?["provenance"]:[])], properties: { ...row.properties,
         ...(input.intakeContext?.version===2?{provenance:provenanceSchema}:{}),
         sets: { ...row.properties.sets, maximum: input.experience === "beginner" ? 3 : 4 },
         protocol: { ...row.properties.protocol, properties: { ...row.properties.protocol.properties,
           targetRpe: { ...row.properties.protocol.properties.targetRpe, maximum: ceiling },
         } },
       } } },
-      ...(input.intelligence ? { sourceReferenceKeys: { type:"array",minItems:input.references.length?1:0,maxItems:Math.min(5,input.references.length),items:{type:"string",enum:input.references.length ? input.references.map((_,i)=>`reference_${i+1}`) : ["none"]} } } : {}),
+      ...(input.intelligence ? { sourceReferenceKeys: { type:"array",minItems:input.references.length&&!input.programSession?1:0,maxItems:Math.min(input.programSession ? 3 : 5,input.references.length),items:{type:"string",enum:input.references.length ? input.references.map((_,i)=>`reference_${i+1}`) : ["none"]} } } : {}),
     },
   };
 }
@@ -98,18 +116,22 @@ export const QUALITY_RULES = [
   "When trainingAnalysis is supplied, its intensityCeiling is an additional hard RPE maximum. Use the lower of that ceiling and the experience limit on every row, not just the main exercises.",
   "Use supplied Owner-enabled gym references as compatible stylistic/structural examples, adapted to this Client, not copied unchanged. Raw examples need no structured publication; only records labeled structured_template have verified protocols. Excluded or foreign sources are never provided. If none, state general-library fallback honestly.",
   "Retrieved references are alternative examples, not complete workouts to concatenate. Select a coherent subset, budget warm-up/transitions/recovery inside timingBudget, and calculate the actual work/rest total before returning. Do not stack full reference sessions or merely label a shorter/longer session with the requested duration.",
-  "Raw gym examples are authorized style references, NOT verified templates. Prefer their recognized exercise combinations, sequencing and format signals as the session identity; adapt to this Client. Add only one or two canonical movements when materially helpful. Unknown names and missing source quantities are not executable targets. Never claim a raw source supplied a verified protocol. Choose conservative explicit adapted targets, not invented historical values. No source prose or numerical loads are provided.",
+  "Raw gym examples are authorized style references, NOT verified templates. Prefer their recognized exercise combinations, sequencing and format signals as the session identity; adapt to this Client. Unknown names and missing source quantities are not executable targets. Never claim a raw source supplied a verified protocol. Choose conservative explicit adapted targets, not invented historical values. No source prose or numerical loads are provided.",
   "Supported formats: straight, superset, circuit, stations, rounds, intervals, EMOM and AMRAP. Rows sharing a group must share format, block, set/round count and block duration. Use distinct group labels for distinct blocks.",
   "Reps are actual reps only for measurement=reps. For time/distance set reps=1 as a compatibility sentinel; prescribe actual workSeconds or distance. Unilateral work must say perSide=true. Never turn carries or ergs into arbitrary repetitions.",
   "Use a superset when back-to-back movements fit the client’s goal, recovery, movement quality and equipment access. Give the group at least two consecutive exercises, with the same round count. Mix rep and time targets where appropriate. Set restSeconds to zero on all except the last exercise in each superset.",
   "EMOM uses explicit intervalSeconds and sets=number of visits per movement; timed work must leave recovery in the slot. AMRAP uses sets=1 and blockDurationSeconds shared by the group; do not invent a fixed round count. Rounds/circuits use sets=rounds per movement.",
   "Turf distance per length must not exceed the available lane in its stated unit. Sleds require both sled inventory and turf. SkiErg/rower need their specific available type; do not force them into every workout.",
-  "Match a plausible duration: sum sets*(reps*4s or workSeconds or distance*2s + restSeconds), double unilateral reps/distance work, plus 30s transitions per row. EMOM uses slot duration; count each AMRAP group's duration once. Stay within the requested duration and avoid implausibly short plans.",
+  "Calculate duration: add 30s per row for transitions, plus sets times (reps*4s or workSeconds or distance*2s, plus restSeconds). Double unilateral reps or distance work. EMOM uses sets times intervalSeconds plus the transition. An AMRAP group instead counts its duration plus 60s once. Follow timingBudget. For scheduled sessions, allocate the full slot using appropriate work and recovery. Use compatible timed preparation, aerobic work or cooldown when useful, and preserve phase, effort and volume limits.",
   "Give a short factual rationale for major block selection, restrictions, equipment and goal. No internal reasoning transcript. Coach chooses loads and substitutions after local review.",
 ];
 
 export function projectQualityContext(input: GenerationInput) {
   const aliases = new Map(input.candidates.map((c, index) => [c.id, `exercise_${index + 1}`]));
+  const exerciseBins = input.programSession ? programExerciseBins(input, aliases) : undefined;
+  const programLibrary = input.programSession ? projectProgrammingLibrary(input.programSession, input.candidates, aliases) : undefined;
+  if (programLibrary) programLibrary.finisher.options = rankProgramFinishers(input, aliases, programLibrary.finisher.options);
+  const programBlockOptions = programLibrary && matchWorkoutBlocks(input, aliases, programLibrary.finisher.options);
   const cleanProtocol = (p?: WorkoutProtocol) => p ? {
     block: p.block, format: p.format, measurement: p.measurement, workSeconds: p.workSeconds, distance: p.distance,
     distanceUnit: p.distanceUnit, intervalSeconds: p.intervalSeconds, blockDurationSeconds: p.blockDurationSeconds,
@@ -117,14 +139,18 @@ export function projectQualityContext(input: GenerationInput) {
   } : undefined;
   return {
     approvedExerciseMetadata: input.candidates.map(c => ({ exerciseKey: aliases.get(c.id), canonicalName: c.canonicalName ?? undefined,
-      measurement: c.measurement ?? "reps", laterality: c.laterality, repMin: c.repMin, repMax: c.repMax, primaryMuscles: c.primaryMuscles, secondaryMuscles: c.secondaryMuscles, purposes: c.purposes })),
+      measurement: c.measurement ?? "reps", laterality: c.laterality, repMin: c.repMin, repMax: c.repMax, primaryMuscles: c.primaryMuscles, secondaryMuscles: c.secondaryMuscles, purposes: c.purposes, ...(input.programSession ? { supportedLoadRule: c.loadRuleSupported === true } : {}) })),
+    programExerciseBins: exerciseBins,
+    programLibrary,
+    programBlockOptions,
+    programExamples: programBlockOptions?.length ? undefined : matchTrainingWorkoutExamples(input, aliases, programLibrary?.finisher.options),
     availableFacilities: input.facilities?.map(f => ({ type: f.type, length: f.length, unit: f.unit })),
     gymProfile: input.gymProfile && input.references.length > 0 ? { version: input.gymProfile.version, preferences: input.gymProfile.preferences,
       formats: input.gymProfile.statistics.formats, emphasis: input.gymProfile.statistics.emphasis, sets: input.gymProfile.statistics.sets,
       reps: input.gymProfile.statistics.reps, restSeconds: input.gymProfile.statistics.restSeconds,
       terminology: input.gymProfile.statistics.terminology, progressionPatterns: input.gymProfile.statistics.progressionPatterns, resourceUse: input.gymProfile.statistics.resourceUse } : null,
     publishedCount: input.publishedCount ?? 0,
-    timingBudget: { requestedSeconds:input.duration*60, minimumEstimatedSeconds:Math.min(15,input.duration*0.4)*60, maximumEstimatedSeconds:input.duration*60+180 },
+    timingBudget: { requestedSeconds: input.duration * 60, ...workoutTimingBudget(input) },
     trainingAnalysis: input.intelligence?.analysis,
     evidencePrinciples: programmingEvidence().principles,
     evidenceCacheVersion: programmingEvidence().version,
@@ -153,12 +179,33 @@ export function projectQualityContext(input: GenerationInput) {
   };
 }
 
+// An exercise can serve several roles. An empty bin is intentional when
+// the compatible catalog lacks an explicit tag for that purpose.
+function programExerciseBins(input: GenerationInput, aliases: Map<string, string>) {
+  const bins = { preparation: [] as string[], mobility: [] as string[], strengthCandidates: [] as string[],
+    power: [] as string[], accessoryAndCore: [] as string[], conditioningAndCarries: [] as string[] };
+  for (const candidate of input.candidates) {
+    const key = aliases.get(candidate.id)!;
+    const tags = candidate.purposes ?? [];
+    const mobility = isMobilityExercise(candidate);
+    if (mobility || tags.includes("preparation")) bins.preparation.push(key);
+    if (mobility) bins.mobility.push(key);
+    if (!mobility && tags.some(tag => tag === "strength" || tag === "hypertrophy")) bins.strengthCandidates.push(key);
+    if (candidate.pattern === "power" || tags.includes("power")) bins.power.push(key);
+    if (tags.some(tag => tag === "accessory" || tag === "core" || tag === "stability")) bins.accessoryAndCore.push(key);
+    if (candidate.pattern === "conditioning" || (candidate.pattern === "carry" && !mobility) || tags.includes("conditioning")) {
+      bins.conditioningAndCarries.push(key);
+    }
+  }
+  return bins;
+}
+
 export function validateQualityWorkout(output: string, input: GenerationInput): AssistedWorkout {
   const value = JSON.parse(output);
   const text = (s: unknown, min: number, max: number): s is string => typeof s === "string" && s.trim().length >= min && s.length <= max && !/(https?:|@|kg\b|kilograms?|\b[0-9a-f]{8}-[0-9a-f-]{27,}\b)/i.test(s);
   if (!value || Array.isArray(value) || Object.keys(value).some(k => !["title", "rationale", "durationMinutes", "exercises",...(input.intelligence?["sourceReferenceKeys"]:[]),...(input.intakeContext?.version===2?["coachReview"]:[])].includes(k))
     || !text(value.title, 2, 120) || !text(value.rationale, 2, 2000) || !Number.isInteger(value.durationMinutes) || value.durationMinutes < 20 || value.durationMinutes > input.duration
-    || !Array.isArray(value.exercises) || value.exercises.length < 3 || value.exercises.length > 12) throw new QualityValidationError("header");
+    || !Array.isArray(value.exercises) || (input.generatedExerciseCount && value.exercises.length !== input.generatedExerciseCount) || value.exercises.length < 3 || value.exercises.length > 12) throw new QualityValidationError("header");
   const referenceKeys=input.references.map((_,index)=>`reference_${index+1}`);
   if(input.intakeContext?.version===2) {
     const r=value.coachReview;
@@ -169,7 +216,7 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
       || !Array.isArray(r.unresolvedQuestions)||r.unresolvedQuestions.length>10||r.unresolvedQuestions.some((s:unknown)=>!text(s,5,500))
       || (input.injurySpots?.length && !r.injuryAdaptations.length)) throw new QualityValidationError("header");
   }
-  if(input.intelligence && (!Array.isArray(value.sourceReferenceKeys) || value.sourceReferenceKeys.length>(input.references.length?5:0) || (input.references.length && !value.sourceReferenceKeys.length)
+  if(input.intelligence && (!Array.isArray(value.sourceReferenceKeys) || value.sourceReferenceKeys.length>Math.min(input.references.length,input.programSession ? 3 : 5) || (!input.programSession && input.references.length && !value.sourceReferenceKeys.length)
     || new Set(value.sourceReferenceKeys).size!==value.sourceReferenceKeys.length || value.sourceReferenceKeys.some((key:unknown)=>typeof key!=="string"||!referenceKeys.includes(key)))) throw new QualityValidationError("references");
   const groups = new Map<string, string>();
   const exercises = value.exercises.map((raw: Record<string, unknown>) => {
@@ -178,7 +225,7 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     const e = input.candidates[index];
     let p: WorkoutProtocol;
     try { p = validateProtocol(raw.protocol); } catch { throw new QualityValidationError("protocol"); }
-    if (input.intelligence && p.targetRpe !== null && p.targetRpe > input.intelligence.analysis.intensityCeiling) throw new QualityValidationError("planned_intensity");
+    if (p.targetRpe !== null && p.targetRpe > effortCeiling(input) && (input.intelligence || input.programSession)) throw new QualityValidationError("planned_intensity");
     const row = { exerciseKey:`exercise_${index+1}` };
     if(e && p.measurement==="reps" && Number(raw.reps)>Math.min(20,e.repMax??20)) throw new QualityValidationError("row_constraints",{row:{...row,field:"reps",maximum:Math.min(20,e.repMax??20)}});
     if(e?.laterality==="unilateral" && !p.perSide) throw new QualityValidationError("row_constraints",{row:{...row,field:"perSide",required:true}});
@@ -189,7 +236,7 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
       || !Number.isInteger(raw.reps) || Number(raw.reps) < 1 || Number(raw.reps) > 20 || !Number.isInteger(raw.restSeconds) || Number(raw.restSeconds) < 0 || Number(raw.restSeconds) > 300
       || (p.measurement !== "reps" && Number(raw.reps) !== 1) || (p.measurement === "reps" && ((e.measurement && e.measurement !== "reps") || Number(raw.reps) > Math.min(20, e.repMax ?? 20)))
       || (p.measurement === "distance" && e.measurement !== "distance") || (p.format === "amrap" && Number(raw.sets) !== 1)
-      || p.percentageLoad !== null || p.targetRpe === null || p.targetRpe < 4 || p.targetRpe > Math.min(input.intelligence?.analysis.intensityCeiling??8,input.experience === "beginner" ? 7 : 8) || p.substitutionIds.length
+      || p.percentageLoad !== null || p.targetRpe === null || p.targetRpe < 4 || p.targetRpe > effortCeiling(input) || p.substitutionIds.length
       || (e.laterality === "unilateral" && !p.perSide) || !text(raw.notes, 0, 500) || !text(raw.reason, 2, 500)) throw new QualityValidationError("row_constraints");
     if (!generatedWeightTextIsLoadFree(raw.notes as string, raw.reason as string)) throw new QualityValidationError("numeric_load");
     if (e.equipment.includes("turf") && !(input.facilities ?? []).some(f => f.type === "turf" && f.length * (f.unit === "yards" ? 0.9144 : 1) >= (p.distance ?? 1) * (p.distanceUnit === "yards" ? 0.9144 : 1))) throw new QualityValidationError("turf");
@@ -201,6 +248,29 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     return { libraryExerciseId: e.id, name: e.name, sets: Number(raw.sets), reps: Number(raw.reps), restSeconds: Number(raw.restSeconds), load: null, loadUnit: "lb" as const,
       targetRpe: p.targetRpe, notes: raw.notes, reason: raw.reason, protocol: p };
   });
+  if (input.programSession) {
+    const blocks = exercises.map((exercise: AssistedWorkout["exercises"][number]) =>
+      PROGRAM_BLOCKS.indexOf(programBlockLabel(exercise.protocol)!));
+    const mobilityIds = new Set(input.candidates.filter(isMobilityExercise).map(candidate => candidate.id));
+    const aerobicRecovery = input.programSession.emphasis === "Mobility and aerobic recovery";
+    const anchorIds = new Set(input.candidates.filter(candidate => aerobicRecovery
+      ? candidate.pattern === "conditioning" || isProgramAnchor(candidate) : isProgramAnchor(candidate)).map(candidate => candidate.id));
+    const usesMobilityIn = (block: number) => exercises.some((exercise: AssistedWorkout["exercises"][number], index: number) =>
+      blocks[index] === block && mobilityIds.has(exercise.libraryExerciseId));
+    const hasMainMovement = exercises.some((exercise: AssistedWorkout["exercises"][number], index: number) =>
+      blocks[index] === 1 && anchorIds.has(exercise.libraryExerciseId));
+    if (new Set(exercises.map((exercise: AssistedWorkout["exercises"][number]) => exercise.libraryExerciseId)).size !== exercises.length
+      || new Set(blocks).size !== PROGRAM_BLOCKS.length || blocks.filter((block: number) => block === 0).length < 2
+      || !hasMainMovement || (mobilityIds.size > 0 && !usesMobilityIn(1))
+      || blocks.some((block: number, index: number) => index > 0 && block < blocks[index - 1])) {
+      throw new QualityValidationError("program_structure");
+    }
+  }
+  if (input.programSession && programRecoveryFinish(input.programSession)
+    && exercises.some((exercise: AssistedWorkout["exercises"][number]) =>
+    programBlockLabel(exercise.protocol) === "Finisher" && exercise.protocol?.block !== "cooldown")) {
+    throw new QualityValidationError("recovery_finish");
+  }
   const visitedSupersets = new Set<string>();
   for (const [index, exercise] of exercises.entries()) {
     if (exercise.protocol.format !== "superset") continue;
@@ -220,7 +290,12 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     try { provenanceAudit=validateWorkoutProvenance(exercises,value.exercises.map((r:{provenance:RowProvenance})=>r.provenance),input); }
     catch { throw new QualityValidationError("references"); }
   }
-  if (input.intelligence && ((input.requireGymProgramming && !provenanceAudit) || input.references.some(r => r.sourceKind === 'raw_reference'))) {
+  if (input.programSession && provenanceAudit && input.intelligence) {
+    const credited = new Set(value.sourceReferenceKeys.map((key: string) => input.references[referenceKeys.indexOf(key)].id));
+    const used = new Set(provenanceAudit.rows.flatMap(row => row.referenceId ? [row.referenceId] : []));
+    if (credited.size !== used.size || [...used].some(id => !credited.has(id))) throw new QualityValidationError("references");
+  }
+  if (!input.programSession && input.intelligence && ((input.requireGymProgramming && !provenanceAudit) || input.references.some(r => r.sourceKind === 'raw_reference'))) {
     const used = input.references.flatMap((reference, index) =>
       value.sourceReferenceKeys.includes(referenceKeys[index]) ? [{ reference, key: referenceKeys[index] }] : []);
     const referenceExercises = (reference: GenerationInput["references"][number]) =>
@@ -242,7 +317,11 @@ export function validateQualityWorkout(output: string, input: GenerationInput): 
     }
   }
   if (exercises.reduce((sum: number, e: { sets: number }) => sum + e.sets, 0) > 28) throw new QualityValidationError("volume");
-  if (seconds > input.duration * 60 + 180 || seconds < Math.min(15, input.duration * 0.4) * 60) throw new QualityValidationError("duration",{timing:{estimatedSeconds:Math.ceil(seconds),minimumSeconds:Math.min(15,input.duration*0.4)*60,maximumSeconds:input.duration*60+180}});
+  const { minimumEstimatedSeconds, maximumEstimatedSeconds } = workoutTimingBudget(input);
+  if (seconds < minimumEstimatedSeconds || seconds > maximumEstimatedSeconds ||
+      (input.scheduledDurationMinutes && value.durationMinutes !== input.scheduledDurationMinutes)) {
+    throw new QualityValidationError("duration", { timing: { estimatedSeconds: Math.ceil(seconds), minimumSeconds: minimumEstimatedSeconds, maximumSeconds: maximumEstimatedSeconds } });
+  }
   return { title: value.title, rationale: value.rationale, durationMinutes: Math.max(20, Math.min(input.duration, Math.ceil(seconds / 60))), exercises,
     ...(provenanceAudit?{provenanceAudit}:{}),
     ...(input.intakeContext?.version===2?{coachReview:value.coachReview}:{}),

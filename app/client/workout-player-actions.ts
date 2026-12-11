@@ -36,10 +36,26 @@ export async function playerSetAction(role: "client" | "coach" | "owner", workou
   const skipped = result === "missed";
   const value = (key: string) => !skipped && String(form.get(key) ?? "").trim() ? Number(form.get(key)) : null;
   const { error } = await supabase.rpc("record_quality_workout_set", { target_workout_id: workoutId, target_set_id: setId, result, performance: {
-    reps: value("reps"), load: value("load"), loadUnit: "lb", seconds: value("seconds"), distance: value("distance"), rpe: value("rpe"),
+    reps: value("reps"), load: value("load"), loadUnit: "lb", seconds: value("seconds"), distance: value("distance"),
+    ...(role === "client" ? { rpe: value("rpe") } : {}),
     pain: form.get("pain") === "yes", notes: String(form.get("notes") ?? "").trim(), substitutionId: skipped ? null : String(form.get("substitutionId") ?? "") || null,
   } });
   if (error) return { status: "error", message: "Set not saved. Check actual values, approved substitution and that the workout is still open." };
   refresh(workoutId);
   return { status: "success", message: "Set recorded. Targets were not changed." };
+}
+
+type AddSetState = ExecutionState & { addedSetId?: string };
+
+export async function addCoachWorkoutSetAction(workoutId: string, exerciseId: string, lastSetNumber: number): Promise<AddSetState> {
+  const { supabase } = await requireRole("coach");
+  if (![workoutId, exerciseId].every(id => /^[0-9a-f-]{36}$/i.test(id)) || !Number.isInteger(lastSetNumber) || lastSetNumber < 1 || lastSetNumber >= 100) {
+    return { status: "error", message: "This exercise cannot take another set." };
+  }
+  const { data, error } = await supabase.rpc("add_coach_workout_set", {
+    target_workout_id: workoutId, target_exercise_id: exerciseId, expected_last_set_number: lastSetNumber,
+  });
+  if (error || typeof data !== "string") return { status: "error", message: "Set could not be added. Reopen the active workout and try again." };
+  refresh(workoutId);
+  return { status: "success", message: "Extra set added.", addedSetId: data };
 }

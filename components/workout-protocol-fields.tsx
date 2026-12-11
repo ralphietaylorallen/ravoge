@@ -4,8 +4,8 @@ import { useState } from "react";
 import { BLOCKS, FORMATS, defaultProtocol, type WorkoutProtocol } from "@/lib/workout-protocol";
 import styles from "./dashboard.module.css";
 
-export function WorkoutProtocolFields({ value, substitutions = false, library = [], onMeasurementChange }: {
-  value?: WorkoutProtocol | null; substitutions?: boolean; library?: { id: string; name: string }[]; onMeasurementChange?: (measurement: WorkoutProtocol["measurement"]) => void;
+export function WorkoutProtocolFields({ value, substitutions = false, library = [], onMeasurementChange, editEffort = true }: {
+  value?: WorkoutProtocol | null; substitutions?: boolean; library?: { id: string; name: string }[]; onMeasurementChange?: (measurement: WorkoutProtocol["measurement"]) => void; editEffort?: boolean;
 }) {
   const initial = value ?? defaultProtocol();
   const [measurement, setMeasurement] = useState(initial.measurement);
@@ -24,7 +24,7 @@ export function WorkoutProtocolFields({ value, substitutions = false, library = 
     <label className={styles.field}><span>Distance unit</span><select aria-label="Distance unit" name="protocol-distanceUnit" defaultValue={initial.distanceUnit}><option value="meters">Meters</option><option value="yards">Yards</option></select></label>
     {number("intervalSeconds", "EMOM slot seconds (work must fit)", 10, 1200, format === "emom")}
     {number("blockDurationSeconds", "AMRAP block seconds", 30, 3600, format === "amrap")}
-    {number("targetRpe", "Target effort (RPE)", 1, 10)}
+    {editEffort ? number("targetRpe", "Target effort (RPE)", 1, 10) : <input type="hidden" name="protocol-targetRpe" value={initial.targetRpe ?? ""} />}
     {number("percentageLoad", "Percentage of Coach-confirmed 1RM (optional)", 1, 100)}
     <label className={styles.field}><span>Per-side instruction</span><select aria-label="Per-side instruction" name="protocol-perSide" defaultValue={String(initial.perSide)}><option value="false">No per-side target</option><option value="true">Complete each side</option></select></label>
     <input type="hidden" name="protocol-substitutionIds" value={JSON.stringify(selected)} />
