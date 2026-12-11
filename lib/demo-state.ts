@@ -1,4 +1,4 @@
-import type { InjurySpot, IntakeContext } from "./intake-history.ts";
+import { INTAKE_GOALS, type InjurySpot, type IntakeContext } from "./intake-history.ts";
 import { defaultProtocol } from "./workout-protocol.ts";
 import type { RecommendationExercise } from "../components/prescription-review-form.tsx";
 import type { PlayerExercise } from "../components/client-workout-player.tsx";
@@ -34,7 +34,7 @@ export function demoIntake(values:Record<string,string[]>) {
   const number=(key:string,fallback:number,min:number,max:number)=>{
     const v=text(key),n=demoNumber(v,fallback,min,max);if(!v||Number(v)!==n)assumptions.push(`${key}: sample ${fallback}`);return n;
   };
-  const goal=["fat_loss","muscle_gain","mobility"].includes(text("primaryGoal"))?text("primaryGoal"):"fat_loss";
+  const goal=INTAKE_GOALS.find(([value]) => value === text("primaryGoal"))?.[0] ?? "fat_loss";
   if(!text("primaryGoal"))assumptions.push("Goal: sample Weight loss");
   const experience=["beginner","intermediate","advanced"].includes(text("experienceLevel"))?text("experienceLevel"):"beginner";
   if(!text("experienceLevel"))assumptions.push("Experience: sample beginner");

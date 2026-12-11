@@ -6,6 +6,7 @@ import { configuredWorkoutModel, deidentifiedGenerationInput, generateAssistedWo
 import { BLOCKS, FORMATS } from "./workout-protocol.ts";
 import { referenceFallback } from "./reference-fallback.ts";
 import { retrieveExerciseEvidence, reviewedExerciseEvidence } from "./exercise-evidence.ts";
+import { projectProgrammingLibrary } from "./programming-library.ts";
 
 export const ANALYSIS_OBJECTIVES = ["strength","hypertrophy","aerobic_endurance","running_economy","general_fitness","fat_loss_support"] as const;
 export const PROGRESSION_FOCUS = ["technique_then_reps","gradual_volume","recovery_first","maintain_consistency"] as const;
@@ -19,7 +20,7 @@ const CACHE_TTL = 5*60_000;
 // its bounded intent is used to search already-reviewed structured records.
 export function planningProjection(input: GenerationInput) {
   const p=deidentifiedGenerationInput(input);
-  return {age:p.age,intakeRecovery:p.intakeRecovery,individualProgrammingRules:INDIVIDUAL_PROGRAMMING_RULES,recentSessionContext:p.recentSessionContext,coachEdits:p.coachEdits,manualCoachPlans:p.manualCoachPlans,previousDrafts:p.previousDrafts,sessionPlanning:p.sessionPlanning,goal:p.goal,secondaryGoal:p.secondaryGoal,trainingFocus:p.trainingFocus,experience:p.experience,
+  return {age:p.age,intakeRecovery:p.intakeRecovery,adultProgramming:p.adultProgramming,individualProgrammingRules:INDIVIDUAL_PROGRAMMING_RULES,recentSessionContext:p.recentSessionContext,coachEdits:p.coachEdits,manualCoachPlans:p.manualCoachPlans,previousDrafts:p.previousDrafts,programSession:p.programSession,sessionPlanning:p.sessionPlanning,goal:p.goal,secondaryGoal:p.secondaryGoal,trainingFocus:p.trainingFocus,experience:p.experience,
     ...(input.intakeContext?.version===2?{savedIntake:p.savedIntake,injurySpots:p.injurySpots,assessments:p.assessments,evidence:p.evidence}:{}),
     weeklyFrequency:p.weeklyFrequency,requestedDurationMinutes:p.requestedDurationMinutes,bodyComposition:p.bodyComposition,
     optionalTargets:p.optionalTargets,restrictions:p.restrictions,weightUnit:p.weightUnit,equipment:p.equipment,
@@ -30,7 +31,8 @@ export function planningProjection(input: GenerationInput) {
 }
 function ruleAnalysis(input:GenerationInput):TrainingAnalysis {
   const running=input.trainingFocus==="running_5k";
-  const objectives=running ? ["running_economy","aerobic_endurance","strength"] : input.trainingFocus==="muscle_growth" || input.goal==="muscle_gain" ? ["hypertrophy","strength"]
+  const objectives=running ? ["running_economy","aerobic_endurance","strength"] : input.goal==="body_recomposition" ? ["hypertrophy","strength","fat_loss_support"]
+    : input.trainingFocus==="muscle_growth" || input.goal==="muscle_gain" ? ["hypertrophy","strength"]
     : input.goal==="strength" ? ["strength"] : input.goal==="conditioning" || input.goal==="athletic_performance" ? ["aerobic_endurance","strength"] : ["general_fitness",...(input.goal==="fat_loss" || input.trainingFocus==="fat_loss_support" ? ["fat_loss_support"] : [])];
   const order=running ? ["conditioning","hinge","squat","carry","horizontal_pull","horizontal_push"] : ["squat","hinge","horizontal_push","horizontal_pull","conditioning","carry"];
   const available=[...new Set(input.candidates.map(c=>c.pattern))];
@@ -75,13 +77,22 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
   const performance=new Map(input.history.flatMap(w=>w.exercises.filter(e=>e.id&&e.performance).map(e=>[e.id!,e.performance!] as const)));
   const editScore = coachEditScore(input);
   const recentMoves = new Set(input.recentDrafts?.[0]?.exercises.map(exercise => exercise.libraryExerciseId));
+  const day = input.programSession && projectProgrammingLibrary(input.programSession, input.candidates,
+    new Map(input.candidates.map(exercise => [exercise.id, exercise.id])));
+  const dayMatch = (ids: string[]) => day
+    ? (ids.some(id => day.blockA.anchor.includes(id)) ? 24 : 0)
+      + (ids.some(id => day.blockA.lowFatigueMobility.includes(id)) ? 12 : 0)
+      + (ids.some(id => day.blockA.complementary.includes(id)) ? 8 : 0)
+    : 0;
   const objectives:Record<string,string[]>={strength:["strength"],muscle_gain:["hypertrophy"],conditioning:["aerobic_endurance"],athletic_performance:["running_economy","aerobic_endurance"],general_fitness:["general_fitness"],fat_loss:["fat_loss_support"],body_recomposition:["hypertrophy","fat_loss_support"]};
+  const goalMatch = (goal: string) => goal === input.goal ? 100 : goal === input.secondaryGoal ? 70
+    : input.goal === "body_recomposition" && (goal === "muscle_gain" || goal === "fat_loss") ? 60 : 0;
   const ranked = (input.knowledgeCatalog??input.references).map(reference=>{
     if(reference.sourceKind==="raw_reference" && reference.rawStyle) {
       const ids=reference.rawStyle.exerciseIds.filter(id=>candidates.has(id));
       if (!ids.length) return { reference, score: 0 };
       const patterns=[...new Set(ids.map(id=>candidates.get(id)!.pattern))];
-      const score=10+(reference.goal===input.goal?100:0)+patterns.reduce((n,p)=>{const rank=analysis.priorityPatterns.indexOf(p);return n+(rank<0?3:24-rank*3);},0)
+      const score=10+goalMatch(reference.goal)+dayMatch(ids)+patterns.reduce((n,p)=>{const rank=analysis.priorityPatterns.indexOf(p);return n+(rank<0?3:24-rank*3);},0)
         +ids.reduce((n,id)=>{const p=performance.get(id);return n+editScore(id)+(p?Math.max(-10,Math.min(6,p.recorded*2-p.problematic*5)):0);},0)
         +ids.filter(id => !recentMoves.has(id)).length * (recentMoves.size ? 3 : 0)
         +reference.rawStyle.formats.filter(f=>analysis.preferredFormats.includes(f)).length*10
@@ -95,10 +106,10 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
     const rows=reference.exercises.filter((_,i)=>!incompatible.has(blockKey(reference.exercises[i],i)));
     const patterns=[...new Set(rows.map(e=>candidates.get(e.libraryExerciseId!)!.pattern))];
     const overlap=patterns.reduce((n,p)=>{const i=analysis.priorityPatterns.indexOf(p);return n+(i<0?0:Math.max(4,24-i*3));},0);
-    const goalMatch=reference.goal===input.goal?100:reference.goal===input.secondaryGoal?70:(objectives[reference.goal]??[]).some(g=>analysis.objectives.includes(g))?60:0;
-    if(!rows.length || (!overlap && !goalMatch)) return {reference,score:0};
+    const goalScore=goalMatch(reference.goal) || ((objectives[reference.goal]??[]).some(g=>analysis.objectives.includes(g))?60:0);
+    if(!rows.length || (!overlap && !goalScore)) return {reference,score:0};
     const methods=new Set(rows.map(e=>e.protocol?.block)),formats=new Set(rows.map(e=>e.protocol?.format??"straight"));
-    const score=goalMatch+overlap+analysis.methods.filter(m=>methods.has(m as never)).length*8+analysis.preferredFormats.filter(f=>formats.has(f as never)).length*10-Math.min(30,Math.abs(reference.duration-input.duration)/2)
+    const score=goalScore+overlap+dayMatch(rows.map(row => row.libraryExerciseId!))+analysis.methods.filter(m=>methods.has(m as never)).length*8+analysis.preferredFormats.filter(f=>formats.has(f as never)).length*10-Math.min(30,Math.abs(reference.duration-input.duration)/2)
       + [...new Set(rows.map(row => row.libraryExerciseId!))].reduce((sum, id) =>
         sum + editScore(id) + (recentMoves.size && !recentMoves.has(id) ? 3 : 0), 0);
     return {reference:{...reference,exercises:rows},score};
@@ -123,7 +134,7 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
   return selected;
 }
 export async function generateIntelligentWorkout(input:GenerationInput,client?:Client) {
-  if (input.requireGymProgramming && (input.schemaVersion !== 2 || !(input.knowledgeCatalog ?? input.references).length)) {
+  if (!input.programSession && input.requireGymProgramming && (input.schemaVersion !== 2 || !(input.knowledgeCatalog ?? input.references).length)) {
     return { workout: null, reason: "invalid_output" as const, intelligence: undefined, method: undefined,
       blocker: "No loaded gym workout supports this client’s profile yet. Add compatible gym programming or build the workout manually." };
   }
@@ -148,18 +159,23 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   }
   const intelligence=await analyzeTrainingIntent(input,sdk);
   const references=retrieveGymKnowledge(input,intelligence.analysis);
-  if (input.requireGymProgramming && !references.length) {
+  if (!input.programSession && input.requireGymProgramming && !references.length) {
     return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined,
       blocker: "No loaded gym workout fits this client’s goals, restrictions and equipment. Choose a saved workout or build one manually." };
   }
-  if(input.intakeContext?.version===2 && !references.some(r=>r.segments?.some(s=>s.exerciseIds.length))) return {workout:null,reason:"invalid_output" as const,intelligence,method:undefined,blocker:"Gym library gap: no compatible gym-reference segments support this intake. Ask your Owner to add appropriate programming; no workout was assigned."};
+  if(!input.programSession && input.intakeContext?.version===2 && !references.some(r=>r.segments?.some(s=>s.exerciseIds.length))) return {workout:null,reason:"invalid_output" as const,intelligence,method:undefined,blocker:"Gym library gap: no compatible gym-reference segments support this intake. Ask your Owner to add appropriate programming; no workout was assigned."};
   const candidates = referenceCandidates(input, references, intelligence.analysis);
+  const needed = input.generatedExerciseCount ?? 10;
+  if (input.programSession && candidates.length < needed) {
+    return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined,
+      blocker: `Only ${candidates.length} of ${needed} required approved exercises fit this client’s restrictions, experience and available equipment. Add compatible exercises, confirm equipment or use the manual builder.` };
+  }
   if (input.evidence?.mode === "reviewed_cache" && candidates.length < 3) {
     return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined, blocker: "This intake has fewer than three compatible exercises in the gym references. Add compatible gym programming or use the coach-built workout editor." };
   }
   const prepared = { ...input, candidates, references, intelligence };
   const result=await generateAssistedWorkout(prepared,sdk);
-  if(!result.workout && references.length && input.intakeContext?.version!==2 && !input.requireGymProgramming) {
+  if(!result.workout && references.length && input.intakeContext?.version!==2 && !input.requireGymProgramming && !input.scheduledDurationMinutes) {
     const fallback=referenceFallback(prepared);
     if(fallback && !repeatsRecentDraft(fallback,prepared)) return {workout:fallback,model:"deterministic-reference-v1",intelligence,method:"deterministic_reference_fallback" as const,providerIssue:result.reason,reason:undefined};
   }
@@ -174,6 +190,10 @@ export function requiresReviewedGymRetry(input: GenerationInput) {
 // At most two complementary canonical additions can reach the model alongside
 // three or more recognized compatible source movements. No validation is relaxed.
 export function referenceCandidates(input:GenerationInput,references:GenerationInput['references'],analysis:TrainingAnalysis) {
+  if (input.programSession) {
+    const sourceIds = new Set(references.flatMap(reference => reference.segments?.flatMap(segment => segment.exerciseIds) ?? []));
+    return input.candidates.filter(candidate => sourceIds.has(candidate.id) || candidate.loadRuleSupported === true);
+  }
   if (input.evidence?.mode === "reviewed_cache") {
     const ids = new Set(references.flatMap(reference => reference.segments?.flatMap(segment => segment.exerciseIds) ?? []));
     return input.candidates.filter(candidate => ids.has(candidate.id));

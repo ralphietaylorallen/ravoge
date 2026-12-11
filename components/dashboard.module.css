@@ -73,7 +73,8 @@
 .activityList time { color: var(--ui-muted, #9a9c97); font-size: 0.58rem; }
 .tabs { display: flex; gap: 1.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--ui-divider, #dcd8cf); overflow-x: auto; }
 .tabs a { flex: none; padding: 0.7rem 0; border-bottom: 2px solid transparent; color: var(--ui-muted, #777a75); font-size: 0.72rem; font-weight: 600; text-decoration: none; }
-.tabs a:hover, .tabs a:focus-visible { border-color: var(--ui-gold, #a98755); color: var(--ui-text, #1b1e1c); outline: none; }
+.intakeSection { scroll-margin-top: 1rem; }
+.tabs a[aria-current="page"], .tabs a:hover, .tabs a:focus-visible { border-color: var(--ui-gold, #a98755); color: var(--ui-text, #1b1e1c); outline: none; }
 .detailGrid { display: grid; grid-template-columns: minmax(18rem, 0.85fr) minmax(0, 1.15fr); gap: 1rem; }
 .createPanel { min-width: 0; }
 .pageHeading { display: flex; align-items: end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; }

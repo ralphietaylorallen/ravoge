@@ -1,12 +1,14 @@
 "use client";
 
+import { programBlockLabel } from "@/lib/client-training-program";
+import { Fragment } from "react";
 import { startTransition, useActionState, useState } from "react";
 
 import { approvePrescriptionAction, type PrescriptionActionState } from "@/app/coach/actions";
 
 import { loadInPounds, poundsInText } from "@/lib/weight-units";
 import styles from "./dashboard.module.css";
-import { defaultProtocol, protocolTarget, type WorkoutProtocol } from "@/lib/workout-protocol";
+import { defaultProtocol, estimateWorkoutSeconds, protocolTarget, type WorkoutProtocol } from "@/lib/workout-protocol";
 import { WorkoutProtocolFields } from "./workout-protocol-fields";
 import { roundedPercentageLoad, type WeightCapability } from "@/lib/equipment-weights";
 import { type LoadPrescription } from "@/lib/starting-load";
@@ -56,6 +58,7 @@ export function PrescriptionReviewForm({
   scheduledDate,
   title,
   duration,
+  scheduledDuration,
   quality = false,
   weightCapabilities = [],
   instructions = "",
@@ -66,6 +69,7 @@ export function PrescriptionReviewForm({
   returnToPlan = false,
   scheduledTime,
   lockedSchedule = false,
+  showProgramBlocks = false,
 }: {
   clientId: string;
   exercises: RecommendationExercise[];
@@ -74,6 +78,7 @@ export function PrescriptionReviewForm({
   scheduledDate: string;
   title: string;
   duration: number;
+  scheduledDuration?: number;
   quality?: boolean;
   weightCapabilities?: WeightCapability[];
   instructions?: string;
@@ -84,6 +89,7 @@ export function PrescriptionReviewForm({
   returnToPlan?: boolean;
   scheduledTime?: string;
   lockedSchedule?: boolean;
+  showProgramBlocks?: boolean;
 }) {
   const demo=useDemo();
   const approve = demo?.approve ?? approvePrescriptionAction.bind(null, clientId, prescriptionId);
@@ -97,6 +103,7 @@ export function PrescriptionReviewForm({
   const [state, action, pending] = useActionState<PrescriptionActionState, FormData>(submitReview, { status: "idle" });
   const [intent,setIntent]=useState("assign");
   const [rows, setRows] = useState<ReviewRow[]>(exercises.map((exercise, index) => ({ ...exercise, rowId: index + 1 })));
+  const estimatedMinutes = scheduledDuration ? Math.ceil(estimateWorkoutSeconds(rows) / 60) : null;
   const [nextId, setNextId] = useState(exercises.length + 1);
   const firstOption = exerciseOptions[0];
   const [loadMessage, setLoadMessage] = useState("");
@@ -146,13 +153,19 @@ export function PrescriptionReviewForm({
         <div className={styles.field}><label htmlFor="review-date">Assign date</label><input defaultValue={scheduledDate} id="review-date" name="scheduledDate" required type="date" readOnly={!!bookingId || lockedSchedule} /></div>
         {scheduledTime && <label className={styles.field}>Time<input name="scheduledTime" type="time" defaultValue={scheduledTime} required readOnly={lockedSchedule} /></label>}
       </div>
-      <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>
+      {scheduledDuration ? <>
+        <input type="hidden" name="estimatedDurationMinutes" value={scheduledDuration} />
+        <p className={styles.formHint}>Scheduled for {scheduledDuration} minutes · Current estimate {estimatedMinutes} minutes</p>
+      </> : <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>}
       <div className={styles.field}><label htmlFor="review-instructions">Coach instructions</label><textarea defaultValue={instructions} id="review-instructions" maxLength={4000} name="instructions" rows={3} /></div>
 
       <div className={styles.exerciseHeader}><h3>Edit workout</h3><button className={styles.textAction} onClick={addExercise} type="button">+ Add exercise</button></div>
       <div className={styles.reviewList}>
-        {rows.map((row, index) => (
-          <fieldset className={styles.reviewRow} key={row.rowId}>
+        {rows.map((row, index) => {
+          const block = showProgramBlocks ? programBlockLabel(row.protocol) : null;
+          return <Fragment key={row.rowId}>
+          {block && block !== programBlockLabel(rows[index - 1]?.protocol) && <h4>{block}</h4>}
+          <fieldset className={styles.reviewRow}>
             <legend>{String(index + 1).padStart(2, "0")}</legend>
             <div className={`${styles.field} ${styles.reviewExercise}`}>
               <label htmlFor={`review-exercise-${row.rowId}`}>Exercise</label>
@@ -171,7 +184,7 @@ export function PrescriptionReviewForm({
               {row.loadPrescription && <div>{row.loadPrescription.coachReviewRequired && <p role="alert">Pain was recorded. Review before assigning; no automatic progression.</p>}</div>}
             </div>}
             {exerciseOptions.find(e => e.id === row.libraryExerciseId)?.equipment_requirements?.includes("bands") ? <label className={styles.field}>Band resistance / level<input defaultValue={row.bandResistance ?? ""} name="bandResistance" maxLength={120} required placeholder="Coach-confirmed band level"/></label> : <input type="hidden" name="bandResistance" value=""/>}
-            <div className={styles.reviewReason}><p>{protocolTarget(row.sets, row.reps, row.protocol)}</p><details><summary>Details / edit timing</summary>{row.loadPrescription && <p>{row.loadPrescription.explanation}</p>}
+            <div className={styles.reviewReason}><p>{protocolTarget(row.sets, row.reps, row.protocol, false)}</p><details><summary>Details / edit timing</summary>{row.loadPrescription && <p>{row.loadPrescription.explanation}</p>}
             <div className={styles.field}><label htmlFor={`review-reference-${row.rowId}`}>Coach-confirmed 1RM (lb, only for a percentage target)</label><input defaultValue={row.referenceLoadLb ?? ""} id={`review-reference-${row.rowId}`} name="referenceLoadLb" type="number" min="0.001" max="100000" step="0.001" />
               <button className={styles.textAction} type="button" onClick={event => {
                 const fieldset = event.currentTarget.closest("fieldset")!;
@@ -184,16 +197,16 @@ export function PrescriptionReviewForm({
                 } catch (error) { setLoadMessage(error instanceof Error ? error.message : "Confirm the reference and available sizes."); }
               }}>Calculate achievable percentage load</button>
             </div>
-            {quality ? <input type="hidden" name="exerciseRpe" value={row.targetRpe ?? ""}/> : <div className={styles.field}><label htmlFor={`review-rpe-${row.rowId}`}>Target effort (RPE)</label><input defaultValue={row.targetRpe ?? ""} id={`review-rpe-${row.rowId}`} min={1} max={10} step="0.5" name="exerciseRpe" type="number" /></div>}
             <div className={styles.field}><label htmlFor={`review-rest-${row.rowId}`}>Rest seconds</label><input defaultValue={row.restSeconds ?? ""} id={`review-rest-${row.rowId}`} max={1800} min={quality ? 0 : 10} name="exerciseRest" type="number" /></div>
             <div className={`${styles.field} ${styles.reviewNotes}`}><label htmlFor={`review-notes-${row.rowId}`}>Notes</label><input defaultValue={poundsInText(row.notes ?? "")} id={`review-notes-${row.rowId}`} maxLength={1000} name="exerciseNotes" /></div>
             <div className={`${styles.field} ${styles.reviewReason}`}><label htmlFor={`review-reason-${row.rowId}`}>Why Ravoge selected it</label><input defaultValue={row.reason} id={`review-reason-${row.rowId}`} maxLength={1000} name="exerciseReason" /></div>
             <p className={styles.reviewReason}>Programming: {row.programmingSources?.length ? row.programmingSources.map(source => source.title).join("; ") : "Adapted from the exercise library; gym influences are listed above."}</p>
-            {quality && <div className={styles.reviewProtocol}><WorkoutProtocolFields value={row.protocol} library={exerciseOptions} substitutions onMeasurementChange={measurement => setRows(current => current.map(ex => ex.rowId === row.rowId ? { ...ex, reps: measurement === "reps" ? 8 : 1, protocol: { ...(ex.protocol ?? defaultProtocol()), measurement } } : ex))}/></div>}
+            {quality && <div className={styles.reviewProtocol}><WorkoutProtocolFields value={row.protocol} library={exerciseOptions} substitutions editEffort={false} onMeasurementChange={measurement => setRows(current => current.map(ex => ex.rowId === row.rowId ? { ...ex, reps: measurement === "reps" ? 8 : 1, protocol: { ...(ex.protocol ?? defaultProtocol()), measurement } } : ex))}/></div>}
             </details></div>
-            <button aria-label={`Remove exercise ${index + 1}`} title={rows.length === 1 ? "Keep at least one exercise in the workout" : undefined} className={styles.removeAction} disabled={rows.length === 1} onClick={() => removeExercise(row.rowId)} type="button">Remove</button>
+            <button aria-label={`Delete exercise ${index + 1}`} title={rows.length === 1 ? "Keep at least one exercise in the workout" : undefined} className={styles.removeAction} disabled={rows.length === 1} onClick={() => removeExercise(row.rowId)} type="button">Delete</button>
           </fieldset>
-        ))}
+          </Fragment>;
+        })}
       </div>
       <div className={styles.reviewFooter}>
         <p>{demo?"Assigning sends this TEST workout to Client Demo only. No real client is changed.":"Assigning approves your changes and makes this workout visible to the client."}</p>

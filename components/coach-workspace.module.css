@@ -85,7 +85,7 @@
 
 .clientPicker { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; padding: .85rem 1rem; border: 1px solid var(--ui-divider); border-radius: 12px; }
 .clientPicker > label { flex: 1 1 15rem; max-width: 30rem; font-size: .83rem; }
-.generatorFields { display:grid; grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)); gap:.75rem; min-width:0; margin:0; padding:0; border:0; }
+.generatorFields { display:grid; grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)); gap:.75rem; min-width:0; margin:0; padding:0; border:0; }
 @media(max-width:600px) { .generatorFields { grid-template-columns:repeat(2,minmax(0,1fr)); } .generatorFields > :first-child { grid-column:1 / -1; } }
 .planCalendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; margin: .65rem 0 0; padding: 0; list-style: none; }
 .planDay { min-width: 0; display: grid; align-content: start; gap: .4rem; min-height: 7rem; padding: .8rem; border: 1px solid var(--ui-divider); border-radius: 12px; background: var(--ui-input); }

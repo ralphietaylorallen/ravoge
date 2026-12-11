@@ -18,12 +18,12 @@ export function validateWorkoutProvenance(rows:AssistedWorkout["exercises"],clai
     const segment=ref?.segments?.find(s=>s.key===c.segmentKey&&s.exerciseIds.includes(row.libraryExerciseId));
     const main=row.protocol?.block!=="warmup"&&row.protocol?.block!=="cooldown";
     if(c.referenceKey!==null&&!segment || c.referenceKey===null&&c.segmentKey!==null) throw new Error("Exercise does not belong to that gym reference segment.");
-    if (!segment && input.evidence?.mode === "reviewed_cache") throw new Error("General training guidance cannot verify a substitution outside the gym references.");
+    if (!segment && !input.programSession && input.evidence?.mode === "reviewed_cache") throw new Error("General training guidance cannot verify a substitution outside the gym references.");
     if(!segment && (c.substitutionReason.trim().length<10||!c.evidenceIds.length)) throw new Error("External substitutions need a specific goal/constraint reason and verified evidence.");
     if(!segment && !input.candidates.some(e=>e.id===row.libraryExerciseId&&e.loadRuleSupported===true)) throw new Error("External substitutions need supported load rules.");
     if(main) { totalBouts+=row.sets; if(segment) gymBouts+=row.sets; }
     return {exerciseId:row.libraryExerciseId,referenceId:ref?.id??null,segmentKey:c.segmentKey,adaptation:c.adaptation,substitutionReason:c.substitutionReason,evidenceIds:c.evidenceIds};
   });
-  if(!totalBouts||gymBouts*10<totalBouts*9) throw new Error("Gym library gap: fewer than 90% of main-work bouts have compatible gym provenance. No workout was assigned.");
+  if(!totalBouts||!input.programSession && gymBouts*10<totalBouts*9) throw new Error("Gym library gap: fewer than 90% of main-work bouts have compatible gym provenance. No workout was assigned.");
   return {version:1,gymBouts,totalBouts,gymPercentage:Math.round(gymBouts/totalBouts*1000)/10,rows:audit};
 }

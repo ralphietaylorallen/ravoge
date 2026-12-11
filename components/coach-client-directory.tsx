@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { ProfilePhoto } from "./profile-photo";
 import styles from "./coach-workspace.module.css";
 
@@ -20,7 +21,7 @@ export function CoachClientDirectory({ clients, mode = "profile" }: {
       <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" />
     </label>
     {matches.length ? <ul className={styles.directoryList}>{matches.map(client => <li key={client.id}>
-      <Link className={styles.shortcut} href={mode === "workout" ? `/coach/workout-now?client=${client.id}` : `/coach/clients/${client.id}`}>
+      <Link className={styles.shortcut} href={mode === "workout" ? `/coach/workout-now?client=${client.id}` : coachClientIntakeHref(client.id)}>
         <ProfilePhoto name={client.name} size="small" url={client.photo} />
         <strong>{client.name}</strong><span aria-hidden="true">›</span>
       </Link>

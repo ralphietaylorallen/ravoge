@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
@@ -34,6 +35,7 @@ export function TrainSessionForm({
   const [reviewRequired, setReviewRequired] = useState(intakeReviewRequired);
   const reviewPain = !!pain.trim() || !!comfort && Number(comfort) <= 2;
   const coach = role === "coach";
+  const intakeHref = coach ? coachClientIntakeHref(clientId) : `/owner/clients/${clientId}?tab=intake`;
   const quickGeneration = coach && workoutNow && !bookingId && !workoutId;
   const submitLabel = plannedWorkoutTitle ? "Save Readiness & Open Workout" : "Save Readiness & Generate";
 
@@ -110,7 +112,7 @@ export function TrainSessionForm({
           Save Readiness & Generate
         </button>}
       </ReadinessFields>}
-      {reviewRequired && <label className={styles.checkboxLabel}><input type="checkbox" name="intakeReviewed" required />I reviewed the updated intake and its restrictions. <Link href={`/${role}/clients/${clientId}?tab=intake`}>View intake</Link></label>}
+      {reviewRequired && <label className={styles.checkboxLabel}><input type="checkbox" name="intakeReviewed" required />I reviewed the updated intake and its restrictions. <Link href={intakeHref}>View intake</Link></label>}
       <button className={coach ? workspace.primaryButton : styles.action} disabled={pending} type="submit" value={quickGeneration ? "skip" : "check-in"} formNoValidate={quickGeneration}>
         {pending ? (plannedWorkoutTitle ? "Opening planned workout…" : "Generating workout…") :
           quickGeneration ? "Generate Workout" : coach ? submitLabel : plannedWorkoutTitle ? "Save readiness & open planned workout" : workoutNow ? "Generate workout for today" : "Generate workout"}
@@ -120,7 +122,7 @@ export function TrainSessionForm({
       {manualUrl && <Link className={workspace.secondaryButton} href={manualUrl}>Build a Workout</Link>}
     </form> : <>
       <p className={workspace.muted}>Complete the client’s first intake before training.</p>
-      <Link className={workspace.secondaryButton} href={`/${role}/clients/${clientId}?tab=intake#intake-evaluation`}>Open Client Intake</Link>
+      <Link className={workspace.secondaryButton} href={intakeHref}>Open Client Intake</Link>
     </>}
   </section>;
 }

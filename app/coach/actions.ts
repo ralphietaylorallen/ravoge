@@ -7,7 +7,8 @@ import { requireRole, requireTrainerRole } from "@/lib/auth";
 
 import { parsePoundBodyCompositionGoals } from "@/lib/intake-targets";
 import { poundsToKilograms } from "@/lib/weight-units";
-import { validTrainingFocus } from "@/lib/training-focus";
+import { buildClientTrainingProgram, isTrainingAdaptation, readClientTrainingProgram } from "@/lib/client-training-program";
+import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
 import { protocolsFromForm } from "@/lib/workout-protocol";
 import { optionalStrengthAnchors } from "@/lib/starting-load";
 import { INTAKE_GOALS, parseIntakeContext } from "@/lib/intake-history";
@@ -313,6 +314,7 @@ export async function planWorkoutAction(
 export type IntakeActionState = {
   message?: string;
   status: "idle" | "error" | "success";
+  reviewPending?: boolean;
 };
 
 function commaList(value: FormDataEntryValue | null) {
@@ -332,21 +334,21 @@ export async function saveClientIntakeAction(
   _state: IntakeActionState,
   formData: FormData,
 ): Promise<IntakeActionState> {
-  const { supabase } = await requireRole("coach");
+  const { membership, supabase } = await requireRole("coach");
   if (!UUID_PATTERN.test(clientId)) return { message: "That client is not available.", status: "error" };
 
-  const primaryGoal = String(formData.get("primaryGoal") ?? "");
+  const primaryGoal = INTAKE_GOALS.find(([goal]) => goal === formData.get("primaryGoal"))?.[0];
   let intakeContext;
   try { intakeContext = parseIntakeContext(formData); } catch(error) { return {status:"error",message:error instanceof Error?error.message:"Review your goals."}; }
-  if (!INTAKE_GOALS.some(([g])=>g===primaryGoal) || intakeContext.age === null || intakeContext.recentWorkoutDays === null) return {status:"error",message:"Choose one goal and enter age and recent workout frequency."};
+  if (!primaryGoal || intakeContext.age === null || intakeContext.recentWorkoutDays === null) return {status:"error",message:"Choose one goal and enter age and recent workout frequency."};
   const bodyCompositionGoals = parsePoundBodyCompositionGoals(formData);
   if (!bodyCompositionGoals) return { message: "Review the optional body-composition targets and ranges.", status: "error" };
   // Only targets relevant to the selected goal enter the new version. Earlier
   // immutable versions retain their original targets and surgical history.
-  if(primaryGoal!=="fat_loss") { delete bodyCompositionGoals.weightKg; delete bodyCompositionGoals.bodyFatPercentage; }
-  if(primaryGoal!=="muscle_gain") delete bodyCompositionGoals.skeletalMuscleMassKg;
+  if (primaryGoal !== "fat_loss") delete bodyCompositionGoals.weightKg;
+  if (primaryGoal !== "fat_loss" && primaryGoal !== "body_recomposition") delete bodyCompositionGoals.bodyFatPercentage;
+  if (primaryGoal !== "muscle_gain" && primaryGoal !== "body_recomposition") delete bodyCompositionGoals.skeletalMuscleMassKg;
   const secondaryGoal = "";
-  const trainingFocus = "";
   const experienceLevel = String(formData.get("experienceLevel") ?? "");
   const recentConsistency = intakeContext.recentWorkoutDays===0?"inconsistent":intakeContext.recentWorkoutDays<3?"building":"consistent";
   const trainingFrequencyGoal = boundedNumber(formData.get("trainingFrequencyGoal"), 1, 7);
@@ -362,11 +364,9 @@ export async function saveClientIntakeAction(
   const mobilityBaseline = boundedNumber(formData.get("mobilityBaseline"), 1, 5, true);
 
   if (
-    !INTAKE_GOALS.some(([g])=>g===primaryGoal) || !validTrainingFocus(trainingFocus) ||
     !EXPERIENCE_LEVELS.has(experienceLevel) || !CONSISTENCY_LEVELS.has(recentConsistency) ||
-    [trainingFrequencyGoal, trainingYears, birthYear, sessionDurationMinutes, sleepQuality,
-      stressLevel, recoveryPerception, sorenessFatigue, strengthBaseline,
-      conditioningBaseline, mobilityBaseline].some((value) => value === undefined)
+    !trainingFrequencyGoal || !sessionDurationMinutes || !sleepQuality || !stressLevel || !recoveryPerception || !sorenessFatigue ||
+    !Number.isInteger(trainingFrequencyGoal) || !Number.isInteger(sessionDurationMinutes) || [trainingYears, strengthBaseline, conditioningBaseline, mobilityBaseline].includes(undefined)
   ) {
     return { message: "Review the required intake values and ranges.", status: "error" };
   }
@@ -417,15 +417,18 @@ export async function saveClientIntakeAction(
   let baseline: Record<string, string>;
   try { baseline = Object.fromEntries(baselineKeys.map(key => [key, canonicalText(key)])); }
   catch { return { status: "error", message: "Enter finite measured weights in lb." }; }
-  const requiredBaseline = ["squatVariation", "squatOneRmMethod", "benchVariation", "benchOneRmMethod", "pullupStrictReps", "pullupMode",
+  const requiredBaseline = ["squatVariation", "squatOneRmMethod", "benchVariation", "benchOneRmMethod", "pullupMode",
     ...["squat", "bench"].flatMap(key => baseline[`${key}OneRmMethod`] === "not_tested" ? [] : [`${key}LoadKg`, `${key}Reps`, `${key}OneRmKg`])];
-  const hasRower = Boolean(baseline.rowerDistanceM && baseline.rowerTimeSeconds);
-  const hasVersa = Boolean(baseline.versaDurationSeconds && baseline.versaFeet);
-  if (requiredBaseline.some((key) => !baseline[key]) || (!hasRower && !hasVersa) ||
+  const incompleteConditioning =
+    Boolean(baseline.rowerDistanceM) !== Boolean(baseline.rowerTimeSeconds) ||
+    Boolean(baseline.versaDurationSeconds) !== Boolean(baseline.versaFeet) ||
+    (!baseline.rowerDistanceM && ["rowerCalories", "rowerPaceSecondsPer500m", "rowerAverageHeartRate"].some(key => baseline[key])) ||
+    (!baseline.versaFeet && ["versaCalories", "versaAverageHeartRate"].some(key => baseline[key]));
+  if (requiredBaseline.some((key) => !baseline[key]) || incompleteConditioning ||
     (baseline.squatVariation === "other" && !baseline.squatOtherVariation) ||
-    (baseline.pullupMode !== "bodyweight" && !baseline.pullupAdjustmentKg) ||
+    (baseline.pullupMode !== "bodyweight" && (!baseline.pullupStrictReps || !baseline.pullupAdjustmentKg)) ||
     (baseline.pullupMode === "bodyweight" && baseline.pullupAdjustmentKg)) {
-    return { message: "Record Squat, Bench, Pull-Ups, and at least one complete conditioning test. Check mode-specific fields.", status: "error" };
+    return { message: "Complete the fields for tests you measured. Leave unmeasured tests blank or select Not tested.", status: "error" };
   }
   const inbodyStatus = text("inbodyStatus", 20);
   if (!new Set(["pending", "completed"]).has(inbodyStatus)) return { message: "Choose an InBody status.", status: "error" };
@@ -442,16 +445,69 @@ export async function saveClientIntakeAction(
   let strengthAnchors;
   try { strengthAnchors = optionalStrengthAnchors(formData); }
   catch (error) { return { status: "error", message: error instanceof Error ? error.message : "Review optional strength tests." }; }
-  const { error } = await supabase.rpc("save_client_intake_v1", {
-    baseline_payload: baseline,
-    inbody_payload: inbody,
-    intake_payload: { ...payload, customFields: { ...payload.customFields, strengthAnchors } },
-    target_client_user_id: clientId,
+  const [gym, current] = await Promise.all([
+    supabase.from("organizations").select("timezone").eq("id", membership.organization_id)
+      .abortSignal(AbortSignal.timeout(5000)).single(),
+    supabase.from("client_intakes").select("custom_fields").eq("organization_id", membership.organization_id)
+      .eq("client_user_id", clientId).order("version", { ascending: false }).limit(1)
+      .abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
+  ]);
+  if (gym.error || current.error) return { status: "error", message: "The gym schedule or previous intake could not be loaded. Try saving again." };
+  const previousProgram = readClientTrainingProgram(current.data?.custom_fields);
+  const selected = formData.get("trainingAdaptation");
+  if (selected && !isTrainingAdaptation(selected)) {
+    return { status: "error", message: "Choose a valid training emphasis." };
+  }
+  const trainingProgram = buildClientTrainingProgram({
+    startsOn: localDateInTimeZone(new Date(), gym.data.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE),
+    previousProgram,
+    coachSelectedAdaptation: isTrainingAdaptation(selected) ? selected : undefined,
+    goal: primaryGoal,
+    sessionsPerWeek: trainingFrequencyGoal,
+    sessionMinutes: sessionDurationMinutes,
+    preferredDays: payload.preferredTrainingDays,
+    experience: experienceLevel,
+    recentWorkoutDays: intakeContext.recentWorkoutDays,
+    recovery: recoveryPerception,
+    soreness: sorenessFatigue,
+    sleepQuality,
+    stress: stressLevel,
   });
-  if (error) return { message: "The intake could not be saved. Confirm the client assignment and all required values.", status: "error" };
+  const { data: intakeId, error } = await supabase.rpc("save_client_intake_v1", {
+    baseline_payload: { ...baseline, pullupStrictReps: baseline.pullupStrictReps || null },
+    inbody_payload: inbody,
+    intake_payload: { ...payload, customFields: { ...payload.customFields, strengthAnchors, trainingProgram } },
+    target_client_user_id: clientId,
+  }).abortSignal(AbortSignal.timeout(10000));
+  if (error || !intakeId) {
+    console.warn("[Ravoge intake] save failed", { code: error?.code || "missing_intake_id" });
+    const message = error?.message ?? "";
+    return {
+      status: "error",
+      message: message.includes("Training days exceed") ? "Choose a training frequency within the gym’s open days."
+        : message.includes("injury history") ? "Review the existing body-map history before marking no injuries."
+        : message.includes("Skeletal muscle mass") ? "InBody skeletal muscle mass cannot exceed body weight."
+        : /assign|active coach/i.test(message) ? "This client must be assigned to you before you can save their intake."
+        : error?.code === "23514" ? "Check the measured values and ranges, then save again."
+        : "Ravoge could not confirm the intake save. Your answers are still here. Try again.",
+    };
+  }
 
+  const reviewed = formData.get("reviewRestrictions") === "yes";
+  const review = reviewed ? await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: intakeId })
+    .abortSignal(AbortSignal.timeout(5000)) : null;
+  revalidateClientIntake(clientId);
+  revalidatePath("/client/profile");
+  return { status: "success", reviewPending: !reviewed || !!review?.error,
+    message: review?.error ? "Intake and training plan saved. The restriction review needs another try."
+      : reviewed ? "Intake and 12-week training plan saved. Restrictions confirmed for workout generation."
+      : "Intake and 12-week training plan saved. Confirm training restrictions before generating a workout." };
+}
+
+function revalidateClientIntake(clientId: string) {
   revalidatePath(`/coach/clients/${clientId}`);
-  return { message: "Intake saved. You can now create a workout using these answers.", status: "success" };
+  revalidatePath("/coach/workout-now");
+  revalidatePath("/coach/plan-workouts");
 }
 
 export type GenerationActionState = { status: "idle" | "error"; message?: string };
@@ -463,12 +519,23 @@ export async function generatePrescriptionAction(clientId: string, _state: Gener
   redirect(`/coach/workout-now?client=${clientId}`);
 }
 
-export async function confirmGenerationSafetyAction(clientId: string, intakeId: string, form: FormData) {
-  const { supabase } = await requireRole("coach");
-  if (!UUID_PATTERN.test(clientId) || !UUID_PATTERN.test(intakeId) || form.get("confirmed") !== "yes") redirect(`/coach/clients/${clientId}?notice=prescription-unavailable`);
-  const { error } = await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: intakeId });
-  if (error) redirect(`/coach/clients/${clientId}?notice=prescription-unavailable`);
-  revalidatePath(`/coach/clients/${clientId}`);
+export async function confirmGenerationSafetyAction(clientId: string, intakeId: string, _state: IntakeActionState, form: FormData): Promise<IntakeActionState> {
+  const { membership, supabase } = await requireRole("coach");
+  if (!UUID_PATTERN.test(clientId) || !UUID_PATTERN.test(intakeId) || form.get("reviewRestrictions") !== "yes") {
+    return { status: "error", message: "Check the box after reviewing the client’s current restrictions." };
+  }
+  const latest = await supabase.from("client_intakes").select("id")
+    .eq("organization_id", membership.organization_id).eq("client_user_id", clientId)
+    .order("version", { ascending: false }).limit(1).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+  if (latest.error || latest.data?.id !== intakeId) {
+    revalidateClientIntake(clientId);
+    return { status: "error", message: "Open the latest intake and review its restrictions before confirming." };
+  }
+  const { error } = await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: intakeId })
+    .abortSignal(AbortSignal.timeout(5000));
+  if (error) return { status: "error", message: "The restriction review could not be saved. Try again." };
+  revalidateClientIntake(clientId);
+  return { status: "success", message: "Training restrictions confirmed." };
 }
 
 export type PrescriptionActionState = {
@@ -495,16 +562,14 @@ export async function approvePrescriptionAction(
   const reps = getStrings(formData, "exerciseReps");
   const loads = getStrings(formData, "exerciseLoad");
   const rests = getStrings(formData, "exerciseRest");
-  const efforts = getStrings(formData, "exerciseRpe");
   const duration = Number(formData.get("estimatedDurationMinutes"));
   const notes = getStrings(formData, "exerciseNotes");
   const reasons = getStrings(formData, "exerciseReason");
-  const columns = [sets, reps, loads, rests, efforts, notes, reasons];
+  const columns = [sets, reps, loads, rests, notes, reasons];
 
   if (title.length < 2 || title.length > 120 || instructions.length > 4000 ||
     !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) || libraryIds.length < 1 || libraryIds.length > 30 ||
-    columns.some((column) => column.length !== libraryIds.length) || !Number.isInteger(duration) || duration < (formData.get("quality") === "yes" ? 15 : 20) || duration > 180 ||
-    efforts.some((effort) => effort !== "" && (!Number.isFinite(Number(effort)) || Number(effort) < 1 || Number(effort) > 10))) {
+    columns.some((column) => column.length !== libraryIds.length) || !Number.isInteger(duration) || duration < (formData.get("quality") === "yes" ? 15 : 20) || duration > 180) {
     return { message: "Review the workout details and exercise rows.", status: "error" };
   }
 
@@ -519,7 +584,7 @@ export async function approvePrescriptionAction(
     loadUnit: "lb",
     referenceLoadLb: getStrings(formData, "referenceLoadLb")[index] || null,
     bandResistance: getStrings(formData, "bandResistance")[index] || null,
-    notes: [!protocols && efforts[index] ? `Target effort RPE ${efforts[index]}.` : "", notes[index]].filter(Boolean).join(" ") || null,
+    notes: notes[index] || null,
     reason: reasons[index] || null,
     reps: Number(reps[index]),
     restSeconds: rests[index] ? Number(rests[index]) : null,
@@ -550,7 +615,6 @@ export async function approvePrescriptionAction(
     const savedExercises=exercises.map((row,index)=>({
       ...original.find(previous=>previous.libraryExerciseId===row.libraryExerciseId),
       ...row,name:library.find(entry=>entry.id===row.libraryExerciseId)!.name,notes:notes[index]||null,reason:reasons[index]||"Coach-selected exercise",
-      targetRpe:efforts[index]?Number(efforts[index]):undefined,
     }));
     if(savedExercises.some(row=>row.load!==null&&(!Number.isFinite(Number(row.load))||Number(row.load)<0||Number(row.load)>100000)))return {status:"error",message:"Review the exercise weights before saving."};
     const {data:revision,error:saveError}=await supabase.rpc("save_workout_preparation",{target_prescription_id:prescriptionId,expected_revision:expectedRevision,coach_draft:{title,instructions,scheduledDate,duration,exercises:savedExercises}});
@@ -573,12 +637,17 @@ export async function approvePrescriptionAction(
     : prepared
     ? await supabase.rpc("approve_prepared_prescription",{...approval,expected_revision:expectedRevision})
     : await supabase.rpc("approve_pound_prescription",approval);
-  if (error) return {
-    message: error.message === "Coach-added exercise is missing a compatible gym reference"
-      ? "An added exercise has no compatible gym reference. Choose a supported exercise or use the coach-built workout editor."
-      : "The workout could not be assigned. Recheck equipment, constraints, and client access.",
-    status: "error",
-  };
+  if (error) {
+    const scheduledDuration = currentDraft.generation_context?.scheduledDurationMinutes;
+    const message = error.message === "Scheduled workout length changed. Generate a fresh draft"
+      ? "The appointment length changed. Reopen the session to generate a fresh draft."
+      : scheduledDuration && error.message === `Workout does not fit the scheduled ${scheduledDuration} minutes`
+        ? `Adjust the exercise work and rest to fit the ${scheduledDuration}-minute session before assigning.`
+        : error.message === "Coach-added exercise is missing a compatible gym reference"
+          ? "An added exercise has no compatible gym reference. Choose a supported exercise or use the coach-built workout editor."
+          : "The workout could not be assigned. Recheck equipment, constraints, and client access.";
+    return { message, status: "error" };
+  }
 
   const bookedSessionId=currentDraft.generation_context?.preparedBookingId;
   if(typeof bookedSessionId==="string"&&UUID_PATTERN.test(bookedSessionId))revalidatePath(`/${membership.role}/clients/${clientId}/sessions/${bookedSessionId}`);

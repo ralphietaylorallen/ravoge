@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { PrepareSessionWorkout } from "@/components/prepare-session-workout";
 import { TrainSessionForm } from "@/components/train-session-form";
-import { bookingWorkoutSlot } from "@/lib/coach-workday";
+import { bookedWorkoutDuration, bookingWorkoutSlot } from "@/lib/coach-workday";
 import { savedWorkoutPreparation } from "@/lib/workout-preparation";
 import { localDateInTimeZone } from "@/lib/timezone";
 import workspace from "@/components/coach-workspace.module.css";
@@ -34,6 +34,7 @@ export default async function SessionPreparationPage({ params, searchParams }: {
 
   const base = `/coach/clients/${clientId}`;
   const slot = bookingWorkoutSlot(booking);
+  const duration = bookedWorkoutDuration(booking);
   const today = slot.date === localDateInTimeZone(new Date(), booking.timezone);
   const isIntake = booking.session_type === "Intake";
   const scheduled = booking.status === "scheduled";
@@ -54,7 +55,9 @@ export default async function SessionPreparationPage({ params, searchParams }: {
       query.eq("scheduled_date", slot.date).eq("scheduled_time", slot.time).in("status", ["assigned", "in_progress", "completed"]).limit(2))
     : null;
   const existing = workouts?.data?.length === 1 && workouts.data[0].status !== "cancelled" ? workouts.data[0] : null;
-  const draft = plan?.status === "draft" && (plan.generation_context?.preparationReady || plan.engine_version !== "prescription-v0.2") ? plan : null;
+  const staleDraft = plan?.status === "draft" && plan.generation_context?.intakeReviewRequired === true;
+  const staleDuration = plan?.status === "draft" && (plan.generation_context?.scheduledDurationMinutes ?? undefined) !== duration;
+  const draft = plan?.status === "draft" && !staleDraft && !staleDuration && (plan.generation_context?.preparationReady || plan.engine_version !== "prescription-v0.2") ? plan : null;
   const draftTitle = savedWorkoutPreparation(draft?.generation_context?.coachDraft)?.title ?? draft?.title;
   const dateLabel = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short", timeZone: booking.timezone }).format(new Date(booking.starts_at));
 
@@ -65,7 +68,7 @@ export default async function SessionPreparationPage({ params, searchParams }: {
         <Link className={workspace.secondaryButton} href={base}>Client Profile</Link>
       </div>
       <header className={workspace.workdayHeading}>
-        <div><p className={workspace.kicker}>{booking.session_type}</p><h1>{client.preferred_name || client.full_name}</h1><p className={workspace.muted}>{dateLabel}</p></div>
+        <div><p className={workspace.kicker}>{booking.session_type}</p><h1>{client.preferred_name || client.full_name}</h1><p className={workspace.muted}>{dateLabel}{!isIntake && duration && ` · ${duration} minutes`}</p></div>
       </header>
       {!scheduled ? <section className={styles.operationCard}><p role="status">This session is {booking.status.replaceAll("_", " ")}.</p></section> :
       isIntake ? <section className={styles.operationCard}><h2>Client intake</h2><p>Fill this out with the client or enter the information they’ve already provided.</p>
@@ -85,7 +88,11 @@ export default async function SessionPreparationPage({ params, searchParams }: {
         <h2>{existing?.title || draftTitle || "Prepare workout"}</h2>
         {existing ? <Link className={workspace.primaryButton} href={`${base}/workouts/${existing.id}`}>View Workout Plan</Link> :
         draft ? <Link className={workspace.primaryButton} href={`${base}/prescriptions/${draft.id}?mode=prepare`}>Review Saved Draft</Link> :
-        intake?.data ? <PrepareSessionWorkout clientId={clientId} bookingId={bookingId} /> :
+        intake?.data ? <>
+          {staleDraft && <p className={workspace.muted}>Intake changed. Generate a fresh draft for this appointment.</p>}
+          {!staleDraft && staleDuration && <p className={workspace.muted}>Generate a fresh draft to fit this appointment’s length.</p>}
+          <PrepareSessionWorkout clientId={clientId} bookingId={bookingId} />
+        </> :
         <><p className={workspace.muted}>Complete the intake to generate a workout for this booking.</p>
           <Link className={workspace.primaryButton} href={`${base}?tab=intake#intake-evaluation`}>Fill Out Intake</Link></>}
       </section>}

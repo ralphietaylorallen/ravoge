@@ -20,7 +20,7 @@ function setup(saveError: {message:string}|null=null){
   return {};
  },exports);
  const form=new FormData();
- for(const [name,value] of Object.entries({intent:'save-draft',draftRevision:'2',title:'Ahead of next session',instructions:'Coach edited note',scheduledDate:'2026-12-05',estimatedDurationMinutes:'45',libraryExerciseId:exercise,exerciseSets:'3',exerciseReps:'7',exerciseLoad:'125',exerciseRest:'90',exerciseRpe:'',exerciseNotes:'Controlled tempo',exerciseReason:'Coach choice',referenceLoadLb:'225',bandResistance:''}))form.set(name,value);
+ for(const [name,value] of Object.entries({intent:'save-draft',draftRevision:'2',title:'Ahead of next session',instructions:'Coach edited note',scheduledDate:'2026-12-05',estimatedDurationMinutes:'45',libraryExerciseId:exercise,exerciseSets:'3',exerciseReps:'7',exerciseLoad:'125',exerciseRest:'90',exerciseNotes:'Controlled tempo',exerciseReason:'Coach choice',referenceLoadLb:'225',bandResistance:''}))form.set(name,value);
  return {calls,run:()=> (exports.approvePrescriptionAction as (...args:unknown[])=>Promise<{status:string;draftRevision?:number;message?:string}>)(client,prescription,{status:'idle'},form)};
 }
 test('Save Draft stores coach edits and the revision without calling assignment',async()=>{

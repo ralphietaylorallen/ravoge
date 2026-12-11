@@ -4,7 +4,7 @@ import { Logo } from "./logo";
 import { ReportIcon } from "./report-icons";
 import { ReportPrintButton } from "./report-print-button";
 import { RecoveryLog } from "./client-log-forms";
-import { COACH_COMPLETION_SCORE_VERSION,cardioSummary,displayNumber,effortSummary,exerciseVolume,factualRecap,personalComparisons,recordedStatus,reportTargetSummary,sessionVolume,workingSets,type ReportExercise,type ReportSet } from "@/lib/session-report";
+import { isCoachCompletionScore,cardioSummary,displayNumber,effortSummary,exerciseVolume,factualRecap,personalComparisons,recordedStatus,reportTargetSummary,sessionVolume,workingSets,type ReportExercise,type ReportSet } from "@/lib/session-report";
 import type { SessionReportData } from "@/lib/session-report-data";
 import { loadLabel } from "@/lib/weight-units";
 import { formatZonedDateTime,localDateInTimeZone,shiftLocalDate } from "@/lib/timezone";
@@ -18,7 +18,7 @@ function ActualSet({exercise,set,timezone}:{exercise:ReportExercise;set:ReportSe
  const label=status==="complete"?"Complete":status==="modified"?"Adjusted":status==="missed"?"Missed":"Not recorded";
  const prescribed=measurement==="time"?displayNumber(p?.workSeconds??null,"sec"):measurement==="distance"?displayNumber(p?.distance??null,p?.distanceUnit??""):displayNumber(set.prescribed_reps,"reps");
  const loadBasisKnown=["total","each_hand","added","sled"].includes(exercise.load_prescription?.semantics??"");
- return <li className={styles.setRow}><span>{p?.format==="emom"?"Visit":p?.format==="amrap"?"Entry":"Set"} {set.set_number}</span><div>{value}{set.actual_load!==null&&(measurement==="reps"||loadBasisKnown)&&<> · {loadLabel(set.actual_load,set.actual_load_unit)}{exercise.load_prescription?.semantics==="each_hand"?" per hand":""}</>}
+ return <li className={styles.setRow}><span>{set.coach_added?"Extra set":p?.format==="emom"?"Visit":p?.format==="amrap"?"Entry":"Set"} {set.set_number}</span><div>{value}{set.actual_load!==null&&(measurement==="reps"||loadBasisKnown)&&<> · {loadLabel(set.actual_load,set.actual_load_unit)}{exercise.load_prescription?.semantics==="each_hand"?" per hand":""}</>}
   {measurement!=="reps"&&!loadBasisKnown&&set.actual_load!==null&&<small>Recorded load: {loadLabel(set.actual_load,set.actual_load_unit)} · basis not recorded</small>}
   {measurement==="distance"&&set.actual_work_seconds!==null&&<small>{displayNumber(set.actual_work_seconds,"sec")} recorded</small>}
   <small>Prescribed: {prescribed}{set.prescribed_load!==null?` · ${loadLabel(set.prescribed_load,set.prescribed_load_unit)}`:""}{p?.perSide?" each side":""}</small></div>
@@ -33,7 +33,7 @@ function ActualSet({exercise,set,timezone}:{exercise:ReportExercise;set:ReportSe
 export function SessionReport({data,role}:{data:SessionReportData;role:"client"|"coach"|"owner"}) {
  const { source: facts, score } = data;
  const w = facts.workout;
- const completionScore = score.version === COACH_COMPLETION_SCORE_VERSION;
+ const completionScore = isCoachCompletionScore(score.version);
  const saved = score.components.completion;
  const working = completionScore
    ? { total: saved.eligibleSets, complete: saved.complete, modified: saved.modified, missed: saved.missed,
@@ -43,7 +43,7 @@ export function SessionReport({data,role}:{data:SessionReportData;role:"client"|
  const date=w.completed_at?localDateInTimeZone(w.completed_at,facts.timezone):w.scheduled_date;
  const profilePath=role==="client"?"/client/profile":`/${role}/clients/${w.client_user_id}?tab=progress`;
  const bookPath=role==="client"?"/client/book":`/${role}/clients/${w.client_user_id}/book`;
- const value=score?.status==="scored"&&typeof score.value==="number"&&score.value>=0&&score.value<=(completionScore?100:99)?score.value:null;
+ const value=score?.status==="scored"&&typeof score.value==="number"&&score.value>=0&&score.value<=score.maximum?score.value:null;
  const recordedReps=facts.exercises.filter(e=>(e.prescription_details?.measurement??e.exercise_library?.measurement??"reps")==="reps").flatMap(e=>e.workout_sets.filter(s=>["complete","modified"].includes(recordedStatus(s))&&s.actual_reps!==null).map(s=>s.actual_reps!));
  const third=volume.value!==null?{value:displayNumber(volume.value,"lb"),label:"Recorded lifting volume",hint:`${volume.covered} set${volume.covered===1?"":"s"} with known external load and repetition convention.`}
   :cardio.length?{value:cardio.map(c=>c.distanceSets?displayNumber(c.distance,c.unit):displayNumber(c.seconds,"sec")).join(" · "),label:"Recorded cardio",hint:"Actual distances/times only. No invented repetitions or calories."}
@@ -69,7 +69,7 @@ export function SessionReport({data,role}:{data:SessionReportData;role:"client"|
    <div className={`${styles.card} ${styles.tile}`}><ReportIcon kind="time" className={styles.icon}/><div><strong>{displayNumber(w.execution_duration_minutes,"min")}</strong><span>Session time</span><p className={styles.hint}>Recorded duration; never estimated from this page.</p></div></div>
    <div className={`${styles.card} ${styles.tile}`}><ReportIcon kind="sets" className={styles.icon}/><div><strong>{working.total?`${working.complete} / ${working.total}`:working.unclassified?"Not classified":"No working sets"}</strong><span>Working sets completed</span><p className={styles.hint}>{working.modified} adjusted · {working.missed} missed · {working.unrecorded} unrecorded{working.unclassified?` · ${working.unclassified} unclassified`:""}. Warm-up/cooldown excluded.</p></div></div>
    <div className={`${styles.card} ${styles.tile}`}><ReportIcon kind={volume.value!==null?"weight":"cardio"} className={styles.icon}/><div><strong>{third.value}</strong><span>{third.label}</span><p className={styles.hint}>{third.hint}</p></div></div>
-   <div className={`${styles.card} ${styles.tile}`}><ReportIcon kind="effort" className={styles.icon}/><div><strong>{effort.average===null?"Not recorded":`${displayNumber(effort.average)} / 10`}</strong><span>Recorded effort · RPE</span><p className={styles.hint}>{effort.compared?`${effort.compared} matched targets; average recorded-minus-target ${displayNumber(effort.averageDeviation)} RPE.`:"No complete recorded/prescribed effort comparison."}</p></div></div>
+   {(!completionScore || effort.recorded > 0) && <div className={`${styles.card} ${styles.tile}`}><ReportIcon kind="effort" className={styles.icon}/><div><strong>{effort.average===null?"Not recorded":`${displayNumber(effort.average)} / 10`}</strong><span>Recorded effort · RPE</span><p className={styles.hint}>{effort.compared?`${effort.compared} matched targets; average recorded-minus-target ${displayNumber(effort.averageDeviation)} RPE.`:"No complete recorded/prescribed effort comparison."}</p></div></div>}
   </section>
   <h2 className={styles.sectionTitle}>Your workout</h2><ol className={styles.exercises}>{[...facts.exercises].sort((a,b)=>a.sort_order-b.sort_order).map(e=>{const v=exerciseVolume(e);return <li className={`${styles.card} ${styles.exercise}`} key={e.id}><ReportIcon kind={(e.prescription_details?.measurement??e.exercise_library?.measurement??"reps")==="reps"?"weight":"cardio"} className={styles.icon}/><div className={styles.exerciseBody}><h3>{e.exercise_name}</h3><p className={styles.hint}>{reportTargetSummary(e)}{e.load_prescription?.semantics==="each_hand"?" · load per hand":""}</p>{e.prescription_details?.format==="amrap"&&<p className={styles.hint}>Block: {displayNumber(e.prescription_details.blockDurationSeconds,"sec")}. Actual rounds: Not recorded.</p>}
    {e.workout_sets.length?<ol className={styles.setList}>{[...e.workout_sets].sort((a,b)=>a.set_number-b.set_number).map(s=><ActualSet exercise={e} set={s} timezone={facts.timezone} key={s.id}/>)}</ol>:<p className={styles.muted}>Actual set/interval results not recorded.</p>}

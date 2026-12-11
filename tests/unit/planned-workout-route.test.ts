@@ -63,6 +63,16 @@ test("Plan reopens an existing workout and falls back to a saved-source preview 
   assert.equal((await harness({ generationFailure: { status: 409, canUseSavedWorkout: true }, rotationDenied: true }).run()).status, 403);
 });
 
+test("Plan sends the selected duration and does not substitute an untimed preview", async () => {
+  const h = harness({ generationFailure: { status: 409, canUseSavedWorkout: true } });
+  const slot = { date: "2027-01-05", time: "09:30" };
+  for (const durationMinutes of [45, 60]) assert.equal((await h.run({ ...slot, durationMinutes })).status, 409);
+  assert.equal((await h.run({ ...slot, durationMinutes: 30 })).status, 400);
+  assert.deepEqual(h.calls.map(call => (call.args[0] as { plannedFor: unknown }).plannedFor), [
+    { ...slot, durationMinutes: 45 }, { ...slot, durationMinutes: 60 },
+  ]);
+});
+
 test("Generate another workout moves to the next saved draft without running AI", async () => {
   const h = harness();
   const response = await h.run({ date: "2027-01-05", time: "09:30", anotherSavedWorkout: true });

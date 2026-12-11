@@ -225,6 +225,34 @@ test("one duration repair receives verified aggregate timing, never rejected dra
   assert.ok((await generateAssistedWorkout(input,sdk as never)).workout);assert.equal(calls,2);
 });
 
+test("a scheduled 45- or 60-minute workout is validated by its work and rest", async () => {
+  for (const duration of [45, 60]) {
+    const input = { ...context(), duration, scheduledDurationMinutes: duration,
+      intelligence: { analysis: analysis(), method: "openai" as const, cacheHit: false } };
+    const timed = output(input);
+    timed.durationMinutes = duration;
+    timed.exercises.slice(0, 3).forEach(row => { row.restSeconds = 150; });
+    timed.exercises[3].protocol.workSeconds = duration === 45 ? 218 : 518;
+    const short = { ...output(input), durationMinutes: duration };
+    let calls = 0;
+    const sdk = { responses: { create: async (request: { input: { content: string }[] }) => {
+      const projected = JSON.parse(request.input[0].content);
+      assert.equal(projected.requestedDurationMinutes, duration);
+      assert.deepEqual(projected.timingBudget, {
+        requestedSeconds: duration * 60, minimumEstimatedSeconds: duration * 60 - 59, maximumEstimatedSeconds: duration * 60,
+      });
+      if (++calls === 1) return { status: "completed", output_text: JSON.stringify(short) };
+      assert.equal(projected.repair.issue, "duration");
+      return { status: "completed", output_text: JSON.stringify(timed) };
+    } } };
+    const result = await generateAssistedWorkout(input, sdk as never);
+    assert.equal(calls, 2);
+    assert.equal(result.workout?.durationMinutes, duration);
+    timed.exercises[3].protocol.workSeconds++;
+    assert.throws(() => validateQualityWorkout(JSON.stringify(timed), input), /invalid_output/);
+  }
+});
+
 test("unchanged executable draft is repaired once; changing only title does not bypass it",async()=>{
   const input=context("muscle_gain");
   input.intelligence={analysis:analysis("muscle_gain"),method:"openai",cacheHit:false};
@@ -239,4 +267,75 @@ test("unchanged executable draft is repaired once; changing only title does not 
   }}};
   const result=await generateAssistedWorkout(input,sdk as never);
   assert.ok(result.workout);assert.equal(calls,2);assert.equal(result.workout.exercises[0].reps,13);
+});
+
+test("saved phase drafts use the approved catalog to complete ten linked and individual rows", async t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-10T18:00:00Z"));
+  const { buildClientTrainingProgram, programSession } = await import("../../lib/client-training-program.ts");
+  const input = context("muscle_gain");
+  const plan = buildClientTrainingProgram({
+    startsOn: "2026-11-09", goal: "muscle_gain", sessionsPerWeek: 3, sessionMinutes: 45,
+    preferredDays: [], experience: "intermediate", recentWorkoutDays: 3, recovery: 4, soreness: 2,
+    sleepQuality: 4, stress: 2,
+  });
+  input.programSession = programSession(plan, "2026-12-10");
+  input.generatedExerciseCount = 10;
+  input.restrictions = { tags: [], hasInjuries: false, hasPain: false, hasLimitations: false, hasAvoidedExercises: false, coachReviewed: true };
+  input.intakeContext = { version: 2, age: 35, currentWeightLb: null, recentWorkoutDays: 3, success: "", targetDate: null, outsideActivity: "", outsideFrequency: "", sleepHours: null, barriers: [], goalTarget: "", noInjuryReport: true };
+  input.requireGymProgramming = true;
+  const base = input.candidates[0];
+  input.candidates = Array.from({ length: 10 }, (_, index) => ({
+    ...base, id: `approved-${index}`, pattern: ["squat", "hinge", "horizontal_pull"][index % 3], loadRuleSupported: true,
+    purposes: index === 1 || index === 4 ? ["mobility"] : index > 4 ? ["accessory"] : ["strength"],
+  }));
+  const reference = input.references[1];
+  reference.exercises = [];
+  reference.segments = [{ key: "workout_1", exerciseIds: [input.candidates[3].id] }];
+  reference.sourceKind = "raw_reference";
+  reference.rawStyle = { exerciseIds: [input.candidates[3].id], formats: [], terms: [], rawProtocolsUnverified: true };
+  input.knowledgeCatalog = [reference];
+  input.references = [reference];
+
+  let calls = 0;
+  const sdk = { responses: { create: async (request: { input: { content: string }[] }) => {
+    const projected = JSON.parse(request.input[0].content);
+    assert.equal(projected.programSession.phase, 2);
+    assert.equal(projected.programSession.week, 5);
+    if (++calls === 1) return { status: "completed", output_text: JSON.stringify(analysis("muscle_gain")) };
+    assert.equal(projected.exerciseCount, 10);
+    assert.equal(projected.approvedExercises.length, 10);
+    assert.deepEqual(projected.programExerciseBins.mobility, ["exercise_2", "exercise_5"]);
+    assert.deepEqual(projected.programExerciseBins.strengthCandidates, ["exercise_1", "exercise_3", "exercise_4"]);
+    assert.ok(projected.programExerciseBins.accessoryAndCore.includes("exercise_6"));
+    if (calls === 3) assert.equal(projected.repair.issue, "program_structure");
+    const blocks = ["warmup", "preparation", "strength", "strength", "strength", "accessory", "accessory", "accessory", "accessory", "finisher"];
+    return { status: "completed", output_text: JSON.stringify({
+      title: "Phase two muscle growth", rationale: "Progresses the saved phase and starts with movement preparation.",
+      durationMinutes: 35, sourceReferenceKeys: ["reference_1"],
+      coachReview: {
+        goalSupport: "Build repeatable strength and progress gradual training volume.",
+        weeklyPlan: [1, 2, 3].map(day => ({ day, focus: "Alternate full-body movement emphases." })),
+        injuryAdaptations: [], progression: "Advance after repeated good outcomes.",
+        regression: "Hold targets when recovery is low.", unresolvedQuestions: [],
+      },
+      exercises: blocks.map((block, index) => {
+        const paired = index === 3 || index === 4;
+        return {
+          exerciseKey: `exercise_${calls === 2 && index === 4 ? 6 : calls === 2 && index === 5 ? 5 : index + 1}`,
+          sets: paired ? 3 : 2, reps: 8,
+          restSeconds: index === 3 ? 0 : 60, notes: "", reason: "Chosen for the movement slot and saved weekly emphasis.",
+          protocol: { ...defaultProtocol(), block, format: paired ? "superset" : "straight", group: paired ? "Block A pair" : "" },
+          provenance: index === 3
+            ? { referenceKey: "reference_1", segmentKey: "workout_1", adaptation: "Uses the saved main movement.", substitutionReason: "", evidenceIds: [] }
+            : { referenceKey: null, segmentKey: null, adaptation: "Uses the approved catalog.", substitutionReason: "Fills a missing movement slot while matching the phase.", evidenceIds: ["evidence_1"] },
+        };
+      }),
+    }) };
+  } } };
+  const result = await generateIntelligentWorkout(input, sdk as never);
+  assert.equal(calls, 3);
+  assert.equal(result.workout?.exercises.length, 10);
+  assert.equal(result.workout?.exercises[3].protocol?.group, result.workout?.exercises[4].protocol?.group);
+  assert.equal(result.workout?.provenanceAudit?.gymBouts, 3);
+  assert.deepEqual(result.workout?.sourceReviewIds, [reference.id]);
 });

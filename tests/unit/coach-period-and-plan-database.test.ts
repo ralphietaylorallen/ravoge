@@ -31,19 +31,38 @@ test("week/month availability and unbooked workout plans save atomically with Co
       grant select on organizations,organization_hours,organization_special_hours to authenticated;
       grant select,insert,delete on coach_availability_exceptions to authenticated;
       create table bookings(id uuid primary key default gen_random_uuid(),organization_id uuid,coach_user_id uuid,client_user_id uuid,starts_at timestamptz,ends_at timestamptz,timezone text,status text default 'scheduled',session_type text default 'Private training');
-      create table generated_prescriptions(id uuid primary key default gen_random_uuid(),organization_id uuid,coach_user_id uuid,client_user_id uuid,engine_version text default 'prescription-v0.2',status text default 'draft',title text default 'Generated workout',generated_at timestamptz default now(),workout_assignment_id uuid,generation_context jsonb default '{}',original_recommendation jsonb default '[]',final_prescription jsonb default '[]');
+      create table generated_prescriptions(id uuid primary key default gen_random_uuid(),organization_id uuid,coach_user_id uuid,client_user_id uuid,engine_version text default 'prescription-v0.2',status text default 'draft',title text default 'Generated workout',generated_at timestamptz default now(),workout_assignment_id uuid,generation_context jsonb default '{}',original_recommendation jsonb default '[]',final_prescription jsonb default '[]',estimated_duration_minutes integer default 30);
       create table workout_assignments(id uuid primary key default gen_random_uuid(),organization_id uuid,coach_user_id uuid,client_user_id uuid,source_prescription_id uuid,scheduled_date date,scheduled_time time,status text default 'assigned',title text,created_at timestamptz default now());
       create function public.generate_initial_prescription_v0(target_client_user_id uuid) returns uuid language plpgsql security definer set search_path='' as $$ declare result uuid; begin
+        if current_setting('ravoge_fixture.requires_review',true) = 'true' then raise exception 'Review the latest intake'; end if;
         insert into public.generated_prescriptions(organization_id,coach_user_id,client_user_id) select a.org,a.coach,a.client from public.assignments a where a.client=$1 and a.coach=auth.uid() returning id into result; return result; end $$;
       create function public.approve_pound_prescription(target_prescription_id uuid,workout_title text,workout_instructions text,workout_scheduled_date date,workout_duration_minutes smallint,exercises jsonb) returns uuid language plpgsql security definer set search_path='' as $$ declare p public.generated_prescriptions%rowtype; result uuid; begin
         select * into strict p from public.generated_prescriptions where id=$1 for update;
         insert into public.workout_assignments(organization_id,coach_user_id,client_user_id,source_prescription_id,title,scheduled_date) values(p.organization_id,p.coach_user_id,p.client_user_id,p.id,$2,$4) returning id into result;
-        update public.generated_prescriptions set status='assigned',workout_assignment_id=result where id=p.id; return result; end $$;
+        update public.generated_prescriptions set status='assigned',workout_assignment_id=result,estimated_duration_minutes=$5,final_prescription=$6 where id=p.id; return result; end $$;
+      create function public.get_quality_generation_input(target_prescription_id uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$
+        begin
+          if not exists(select 1 from public.generated_prescriptions where id=$1 and coach_user_id=auth.uid()) then raise exception 'Assigned Coach access required'; end if;
+          return jsonb_build_object('duration',30,'snapshot','legacy');
+        end $$;
+      create function public.complete_pound_prescription(uuid,text,jsonb,jsonb) returns void language plpgsql security definer set search_path='' as $$
+        begin
+          if $2<>'verified' then raise exception 'Training snapshot changed'; end if;
+          update public.generated_prescriptions set engine_version='prescription-v0.4-openai',
+            original_recommendation=$3->'exercises',estimated_duration_minutes=($3->>'durationMinutes')::integer
+          where id=$1 and status='draft' and engine_version='prescription-v0.2';
+          if not found then raise exception 'Fresh draft required'; end if;
+        end $$;
     `);
     const daily = await readFile("supabase/migrations/20261109211201_coach_calendar_availability.sql", "utf8");
     await db.exec(daily.split("-- Coaches can share")[0]);
     await db.exec(await readFile("supabase/migrations/20261111225804_booked_workout_preparation.sql", "utf8"));
     await db.exec(await readFile("supabase/migrations/20261126000016_coach_period_availability_and_planned_generation.sql", "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261211160958_refresh_drafts_after_intake_review.sql", "utf8"));
+    const quality = await readFile("supabase/migrations/20261019052328_structured_workout_generation.sql", "utf8");
+    await db.exec(quality.slice(quality.indexOf("create function private.quality_duration_seconds"), quality.indexOf("create function public.complete_quality_prescription")));
+    await db.exec(await readFile("supabase/migrations/20261211161022_scheduled_workout_duration.sql", "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261211161033_distinct_program_workout_drafts.sql", "utf8"));
     await db.query("insert into organizations(id,timezone) values($1,'America/Denver')", [org]);
     await db.query("insert into memberships(organization_id,user_id,role) values($1,$2,'coach'),($1,$3,'client'),($1,$4,'coach')", [org, coach, client, other]);
     await db.query("insert into assignments values($1,$2,$3)", [org, coach, client]);
@@ -88,8 +107,9 @@ test("week/month availability and unbooked workout plans save atomically with Co
     await db.exec("reset role; alter table coach_availability_exceptions drop constraint injected_save_failure");
     await actor(coach);
 
-    const begin = async (time = "09:00") => (await db.query<{ result: { prescriptionId?: string; workoutId?: string; busy?: boolean; reused?: boolean } }>(
-      "select public.begin_planned_workout_draft($1,$2,$3,$4) result", [org, client, period.first, time])).rows[0].result;
+    const begin = async (time = "09:00", duration?: number) => (await db.query<{ result: { prescriptionId?: string; workoutId?: string; busy?: boolean; reused?: boolean } }>(
+      duration === undefined ? "select public.begin_planned_workout_draft($1,$2,$3,$4) result" : "select public.begin_planned_workout_draft($1,$2,$3,$4,$5::smallint) result",
+      duration === undefined ? [org, client, period.first, time] : [org, client, period.first, time, duration])).rows[0].result;
     const draft = await begin();
     assert.ok(draft.prescriptionId);
     assert.equal((await begin()).busy, true);
@@ -117,10 +137,101 @@ test("week/month availability and unbooked workout plans save atomically with Co
     assert.equal((await db.query("select id from bookings")).rows.length, 0);
     await db.query("insert into bookings(organization_id,coach_user_id,client_user_id,starts_at,ends_at,timezone) values($1,$2,$3,($4::date+time '10:00') at time zone 'America/Denver',($4::date+time '11:00') at time zone 'America/Denver','America/Denver')", [org, coach, client, period.first]);
     await actor(coach);
-    const bookedDraft = await begin("10:00");
+    const bookedDraft = await begin("10:00", 45);
+    const timingInput = async (id: string | undefined) => (await db.query<{ input: { duration: number; scheduledDurationMinutes?: number; snapshot: string } }>(
+      "select public.get_quality_generation_input($1) input", [id])).rows[0].input;
+    const bookedInput = await timingInput(bookedDraft.prescriptionId);
+    assert.equal(bookedInput.duration, 60);
+    assert.equal(bookedInput.scheduledDurationMinutes, 60);
+    assert.notEqual(bookedInput.snapshot, "legacy");
     await db.exec("reset role");
     const bookedContext = (await db.query<{ context: { preparedBookingId?: string } }>("select generation_context context from generated_prescriptions where id=$1", [bookedDraft.prescriptionId])).rows[0].context;
     assert.ok(bookedContext.preparedBookingId);
+    await actor(coach);
+    const staleUnbooked = await begin("09:30");
+    await db.exec("reset role");
+    const coachDraft = { title: "Coach's earlier notes" };
+    const timedRows = (totalSeconds: number) => JSON.stringify([{ sets: 3, reps: 1, restSeconds: 0,
+      protocol: { measurement: "time", workSeconds: (totalSeconds - 30) / 3 } }]);
+    await db.query(`update generated_prescriptions
+      set generation_context=generation_context||jsonb_build_object('intakeReviewRequired',true,'coachDraft',$2::jsonb),
+        engine_version='prescription-v0.4-openai',estimated_duration_minutes=60,original_recommendation=$3::jsonb
+      where id=any($1::uuid[])`, [[bookedDraft.prescriptionId, staleUnbooked.prescriptionId], coachDraft, timedRows(3600)]);
+    await actor(coach);
+    await db.query("select set_config('ravoge_fixture.requires_review','true',false)");
+    await assert.rejects(() => begin("10:00"), /Review the latest intake/);
+    await db.exec("reset role");
+    assert.equal((await db.query<{status:string}>("select status from generated_prescriptions where id=$1", [bookedDraft.prescriptionId])).rows[0].status, "draft");
+    await actor(coach);
+    await db.query("select set_config('ravoge_fixture.requires_review','false',false)");
+    for (const [time, stale] of [["09:30", staleUnbooked], ["10:00", bookedDraft]] as const) {
+      const fresh = await begin(time);
+      assert.ok(fresh.prescriptionId);
+      assert.notEqual(fresh.prescriptionId, stale.prescriptionId);
+      assert.equal(fresh.reused, false);
+      assert.equal((await begin(time)).busy, true);
+      await db.exec("reset role");
+      const previous = (await db.query("select status, generation_context->'coachDraft' as edits from generated_prescriptions where id=$1", [stale.prescriptionId])).rows[0];
+      assert.deepEqual(previous, { status: "discarded", edits: coachDraft });
+      await actor(coach);
+    }
+    assert.equal((await begin()).workoutId, workoutId);
+    await assert.rejects(() => begin("11:00", 30), /45- or 60-minute/);
+    const timedDraft = await begin("11:00", 45);
+    assert.equal((await timingInput(timedDraft.prescriptionId)).duration, 45);
+    assert.equal((await begin("11:00", 60)).busy, true);
+    await db.exec("reset role");
+    const completeTimed = (seconds: number) => db.query(`update generated_prescriptions set engine_version='prescription-v0.4-openai',
+      original_recommendation=$2::jsonb,estimated_duration_minutes=45 where id=$1`, [timedDraft.prescriptionId, timedRows(seconds)]);
+    await assert.rejects(() => completeTimed(2100), /does not fit the scheduled 45 minutes/);
+    await assert.rejects(() => completeTimed(2703), /does not fit the scheduled 45 minutes/);
+    await completeTimed(2700);
+    await actor(coach);
+    assert.equal((await begin("11:00", 45)).prescriptionId, timedDraft.prescriptionId);
+    await assert.rejects(() => db.query("select public.approve_scheduled_prescription($1,0,'Edited',null,$2,'11:00',45::smallint,$3)",
+      [timedDraft.prescriptionId, period.first, timedRows(2100)]), /does not fit the scheduled 45 minutes/);
+    const revised = await begin("11:00", 60);
+    assert.notEqual(revised.prescriptionId, timedDraft.prescriptionId);
+    assert.equal((await timingInput(revised.prescriptionId)).duration, 60);
+    const openBooking = await begin("10:00", 60);
+    assert.equal(openBooking.busy, true);
+    await db.exec("reset role");
+    const { rows: [readyBooking] } = await db.query<{ id: string }>(`update generated_prescriptions
+      set engine_version='prescription-v0.4-openai',original_recommendation=$2::jsonb,estimated_duration_minutes=60
+      where status='draft' and generation_context->>'preparedBookingId'=$1 returning id`, [bookedContext.preparedBookingId, timedRows(3600)]);
+    await db.query("update bookings set ends_at=starts_at+interval '45 minutes' where id=$1", [bookedContext.preparedBookingId]);
+    await actor(coach);
+    await assert.rejects(() => db.query("select public.approve_prepared_prescription($1,0,'Edited',null,$2,60::smallint,$3)",
+      [readyBooking.id, period.first, timedRows(3600)]), /Scheduled workout length changed/);
+    const shorterBooking = await begin("10:00", 60);
+    assert.notEqual(shorterBooking.prescriptionId, readyBooking.id);
+    assert.equal((await timingInput(shorterBooking.prescriptionId)).duration, 45);
+    const complete = (id: string | undefined, exerciseNumber: number, snapshot = "verified") =>
+      db.query("select public.complete_pound_prescription($1,$2,$3,'{}')", [id, snapshot, JSON.stringify({
+        durationMinutes: 45, exercises: JSON.parse(timedRows(2700)).map((row: object) => ({ ...row, libraryExerciseId: `exercise-${exerciseNumber}` })),
+      })]);
+    await complete(shorterBooking.prescriptionId, 0);
+    let current = shorterBooking.prescriptionId;
+    const replace = async (id = current) => (await db.query<{ result: { prescriptionId?: string; busy?: boolean } }>(
+      "select public.begin_workout_draft_replacement($1) result", [id])).rows[0].result;
+    await actor(other);
+    await assert.rejects(replace, /Assigned Coach/);
+    await actor(coach);
+    for (let variation = 1; variation < 20; variation++) {
+      const next = await replace();
+      assert.ok(next.prescriptionId);
+      assert.equal((await replace()).busy, true);
+      assert.equal((await begin("10:00", 45)).prescriptionId, current);
+      await assert.rejects(() => complete(next.prescriptionId, 0), /lineup already generated/);
+      if (variation === 1) {
+        await assert.rejects(() => complete(next.prescriptionId, variation, "stale"), /Training snapshot changed/);
+        assert.equal((await begin("10:00", 45)).prescriptionId, current);
+      }
+      await complete(next.prescriptionId, variation);
+      current = next.prescriptionId;
+      assert.equal((await begin("10:00", 45)).prescriptionId, current);
+    }
+    await db.exec("reset role");
     await db.query("insert into organization_special_hours values($1,$2,false,'06:00','07:00')", [org, week[0]]);
     await actor(coach);
     await repeat(period.monday, "week", [1]);

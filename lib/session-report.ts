@@ -6,10 +6,12 @@ import { localDateInTimeZone, shiftLocalDate } from "./timezone.ts";
 import type { RecoveryEntry } from "./client-logs.ts";
 
 export const REPORT_VERSION = 1;
-export const COACH_COMPLETION_SCORE_VERSION = "coach-workout-completion-v1";
+export const COACH_COMPLETION_SCORE_VERSION = "coach-workout-completion-v2";
+export const isCoachCompletionScore = (version: string) => version === COACH_COMPLETION_SCORE_VERSION || version === "coach-workout-completion-v1";
 export const SCORE_VERSION = "session-execution-v0.1-pending";
 export type ReportSet = {
  id:string;set_number:number;prescribed_reps:number|null;prescribed_load:number|null;prescribed_load_unit:string|null;
+ coach_added?:boolean;
  actual_reps:number|null;actual_load:number|null;actual_load_unit:string|null;actual_work_seconds:number|null;actual_distance:number|null;actual_rpe:number|null;
  completed_at:string|null;client_result:string|null;execution_result:string|null;outcome_status:string|null;
  pain_reported:boolean;failure_reason:string|null;failure_notes:string|null;performed_library_exercise_id:string|null;
@@ -25,7 +27,7 @@ export type SessionFacts = {
  timezone:string;gymName:string;clientName:string;coachName:string|null;previous_report_ids:string[];exercises:ReportExercise[];
 };
 export type SessionScore = {
- version:string;status:"pending"|"scored";value:number|null;maximum:99|100;reason:string;
+ version:string;status:"pending"|"scored";value:number|null;maximum:96|99|100;reason:string;
  components:{completion:{weight:number;value:number|null;eligibleSets:number;recordedSets:number;complete:number;modified:number;missed:number;unclassifiedSets:number};
  effort:{weight:number;value:number|null;coveredSets:number;eligibleSets:number};performance:{weight:number;value:number|null;previousReportIds:string[];coverage:string}};
  sourceInputs:unknown[];

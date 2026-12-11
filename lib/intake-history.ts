@@ -1,5 +1,6 @@
 /** Shared, bounded intake data. No authorization or medical clearance is inferred here. */
-export const INTAKE_GOALS = [["fat_loss", "Weight loss"], ["muscle_gain", "Muscle growth"], ["mobility", "Mobility"]] as const;
+export const INTAKE_GOALS = [["fat_loss", "Weight loss"], ["muscle_gain", "Muscle growth"],
+  ["body_recomposition", "Lose fat and build muscle"], ["mobility", "Mobility"]] as const;
 export const BODY_REGIONS = ["head", "neck", "shoulder", "upper_arm", "elbow", "forearm", "wrist", "hand", "chest", "upper_back", "lower_back", "abdomen", "hip", "thigh", "knee", "calf", "ankle", "foot"] as const;
 export const HISTORY_CATEGORIES = [["recent_injury", "Recent injury"], ["long_term", "Long-term issue"], ["surgery", "Surgically repaired"], ["unexplained_pain", "Pain/discomfort without a known injury"]] as const;
 export type InjurySpot = {

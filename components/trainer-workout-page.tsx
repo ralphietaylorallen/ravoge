@@ -57,7 +57,7 @@ export async function TrainerWorkoutPage({params,role="coach",mode}:{role?:"coac
   const locked=workout.status==="completed"||workout.status==="cancelled";
   const name=client.preferred_name||client.full_name;
   const playerExercises = [...workout.workout_exercises].sort((a,b)=>a.sort_order-b.sort_order).map(e=>({...e,exercise_library:Array.isArray(e.exercise_library)?e.exercise_library[0]??null:e.exercise_library})) as PlayerExercise[];
-  const usePlayer = (role === "coach" && mode === "now") || playerExercises.some(e => e.prescription_details);
+  const usePlayer = (role === "coach" && (mode === "now" || workout.status === "in_progress")) || playerExercises.some(e => e.prescription_details);
   const substitutionIds=[...new Set(playerExercises.flatMap(e=>e.prescription_details?.substitutionIds??[]))];
   const {data:substitutions}=substitutionIds.length?await supabase.from("exercise_library").select("id,name").in("id",substitutionIds).eq("is_active",true):{data:[]};
   return <DashboardShell compact gymName={org?.name??"Gym"} name={actor?.full_name??"Coach"} role={role}>
