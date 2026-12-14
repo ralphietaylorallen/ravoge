@@ -7,6 +7,7 @@ import OpenAI from "openai";
 import type { ProgramSession } from "./client-training-program.ts";
 import type { WorkoutProtocol } from "./workout-protocol.ts";
 import { QUALITY_RULES, QUALITY_REPAIR_HINTS, QualityValidationError, projectQualityContext, qualitySchemaFor, validateQualityWorkout, type QualityRepairContext } from "./workout-generation-quality.ts";
+import type { DailyTrainingContext } from "./training-day-context.ts";
 import type { TrainingFocus } from "./training-focus.ts";
 import type { TrainingAnalysis } from "./workout-intelligence.ts";
 import type { InjurySpot, IntakeContext } from "./intake-history.ts";
@@ -34,6 +35,8 @@ export type GenerationInput = {
     sourceKind?: "raw_reference"; sourceScope?: "coach" | "gym"; segments?:{key:string;exerciseIds:string[]}[]; rawStyle?: {exerciseIds:string[];formats:string[];terms:string[];rawProtocolsUnverified:boolean; practiceSets?: number[]; practiceReps?: number[]; practiceRestSeconds?: number[] } }[];
   history: { status: string; exercises: SourceExercise[] }[];
   recentSessionContext?:RecentSessionContext;
+  dailyContext?: DailyTrainingContext;
+  rowingSplitSeconds?: number | null;
   coachWorkoutHistory?: CoachWorkoutHistory[];
   manualCoachPlans?: ManualCoachPlan[];
   age?: number | null;
@@ -90,6 +93,7 @@ export const INDIVIDUAL_PROGRAMMING_RULES = [
   "Use age as one factor alongside recent training exposure, actual assessments, restrictions and recovery. Do not equate older age with frailty or younger age with readiness for high intensity. For older adults consider applicable strength, aerobic and balance guidance, adapted to known ability and available safe movements.",
   "For fat-loss goals, support strength and muscle retention alongside suitable aerobic work and sustainable adherence. Do not default to exhausting circuits or maximal calorie burn. Explain that a workout cannot establish a calorie deficit, guarantee fat loss, or justify an invented target weight or deadline.",
   "Use the saved recovery-rating definitions exactly. High stress and high soreness/fatigue are adverse, while high sleep quality and recovery are favorable. Today's pain and recorded missed/adjusted sets outweigh an ambitious goal or self-described experience. Missing answers remain unknown and cannot imply good recovery or medical clearance.",
+  "Use the latest seven logged days of sleep, nutrition totals, extra activity and recovery together with actual workout performance. Missing days remain unknown. Use recent outside effort to avoid stacking similar hard work. Food logs provide context only. Do not diagnose, set diet targets, or assume today's sleep or nutrition describes a future session.",
   "Compare requested weekly gym frequency with reported recent activity, outside sport/work and available session time. Choose a manageable starting dose, distribute movement patterns across the week and explain progression/regression criteria using recorded performance. Flag missing information that could materially change the plan for the coach.",
 ] as const;
 
@@ -135,6 +139,8 @@ export function deidentifiedGenerationInput(input: GenerationInput) {
     } : null,
     todayReadiness: input.todayReadiness ?? null,
     recentSessionContext: projectRecentSessionContext(input.recentSessionContext),
+    dailyTrainingHistory: input.dailyContext ?? null,
+    rowingBaselineSecondsPer500m: input.rowingSplitSeconds ?? null,
     coachEdits: projectCoachWorkoutHistory(input.coachWorkoutHistory, keys),
     manualCoachPlans: projectManualCoachPlans(input.manualCoachPlans, input.candidates, keys),
     previousDrafts: (input.recentDrafts ?? []).slice(0, 3).map(d=>({sequence:d.exercises.filter(e=>keys.has(e.libraryExerciseId)).map(e=>({exerciseKey:keys.get(e.libraryExerciseId),sets:e.sets,reps:e.reps,restSeconds:e.restSeconds,targetRpe:e.targetRpe,protocol:e.protocol?{block:e.protocol.block,format:e.protocol.format,measurement:e.protocol.measurement,workSeconds:e.protocol.workSeconds,distance:e.protocol.distance,distanceUnit:e.protocol.distanceUnit,perSide:e.protocol.perSide,targetRpe:e.protocol.targetRpe,intervalSeconds:e.protocol.intervalSeconds,blockDurationSeconds:e.protocol.blockDurationSeconds}:undefined}))})),

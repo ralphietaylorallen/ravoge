@@ -22,6 +22,7 @@ export type CoachWorkout = {
 type AgendaItem = {
   id: string;
   clientId: string;
+  workoutId?: string;
   title: string;
   time: string;
   label: string;
@@ -107,7 +108,7 @@ export function coachWorkday(bookings: CoachBooking[], workouts: CoachWorkout[],
     const completed = booking.status !== "scheduled" || workout?.status === "completed";
     const timingLabel = `${timing.format(new Date(booking.starts_at))} · ${Math.round((Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000)} min`;
     items.push({
-      id: `booking:${booking.id}`, clientId: booking.client_user_id, title: workout?.title ?? booking.session_type,
+      id: `booking:${booking.id}`, clientId: booking.client_user_id, workoutId: workout?.id, title: workout?.title ?? booking.session_type,
       time: timingLabel, label: workout?.status === "completed" ? "Completed" : active ? "In progress" :
         completed ? booking.status.replaceAll("_", " ") : started ? "Scheduled session" : workout ? "Workout ready" : "Scheduled",
       href: workout && (active || workout.status === "completed") ? `${client}/workouts/${workout.id}` : `${client}/sessions/${booking.id}`,
@@ -123,7 +124,7 @@ export function coachWorkday(bookings: CoachBooking[], workouts: CoachWorkout[],
     const completed = workout.status === "completed";
     const client = `/coach/clients/${workout.client_user_id}`;
     items.push({
-      id: `workout:${workout.id}`, clientId: workout.client_user_id, title: workout.title,
+      id: `workout:${workout.id}`, clientId: workout.client_user_id, workoutId: workout.id, title: workout.title,
       time: workout.scheduled_time ? clock(workout.scheduled_time) : "Flexible time",
       label: active ? "In progress" : completed ? "Completed" : "Planned workout",
       href: active || completed ? `${client}/workouts/${workout.id}` :

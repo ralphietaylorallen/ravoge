@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import type { ExecutionState } from "@/app/coach/workout-actions";
 
-function refresh(id: string) { revalidatePath("/owner/clients/[clientId]/workouts/[workoutId]", "page"); revalidatePath("/owner"); revalidatePath("/client/profile"); revalidatePath("/client/progress"); revalidatePath("/coach/clients/[clientId]", "page"); revalidatePath("/owner/clients/[clientId]", "page"); revalidatePath(`/client/workouts/${id}`); revalidatePath("/client"); revalidatePath("/coach"); revalidatePath("/coach/workout-now"); revalidatePath("/coach/clients/[clientId]/workouts/[workoutId]", "page"); }
+function refresh(id: string) { revalidatePath("/owner/clients/[clientId]/workouts/[workoutId]", "page"); revalidatePath("/owner"); revalidatePath("/client/profile"); revalidatePath("/client/my-day"); revalidatePath("/client/workouts"); revalidatePath("/client/progress"); revalidatePath("/coach/clients/[clientId]", "page"); revalidatePath("/owner/clients/[clientId]", "page"); revalidatePath(`/client/workouts/${id}`); revalidatePath("/client"); revalidatePath("/coach"); revalidatePath("/coach/workout-now"); revalidatePath("/coach/clients/[clientId]/workouts/[workoutId]", "page"); }
 export async function playerSessionAction(role: "client" | "coach" | "owner", workoutId: string, _state: ExecutionState, form: FormData): Promise<ExecutionState> {
   const { supabase } = await requireRole(role);
   if (!/^[0-9a-f-]{36}$/i.test(workoutId)) return { status: "error", message: "Workout unavailable." };
@@ -12,6 +12,7 @@ export async function playerSessionAction(role: "client" | "coach" | "owner", wo
   const difficulty = form.get("difficulty") ? Number(form.get("difficulty")) : null;
   const feedback = String(form.get("feedback") ?? "").trim() || null;
   const coachFinish = role === "coach" && intent === "finish";
+  if (intent !== "start" && intent !== "finish") return { status: "error", message: "Workout action unavailable." };
   const values = { target_workout_id: workoutId, difficulty, feedback };
   const { error } = coachFinish
     ? await supabase.rpc("finish_coach_workout_now", {
@@ -23,10 +24,10 @@ export async function playerSessionAction(role: "client" | "coach" | "owner", wo
   if (error) return { status: "error", message: coachFinish
     ? "Workout could not be saved. Check that you’re still assigned to this client and try again."
     : intent === "start" ? "Workout could not be started. Refresh and try again."
-      : "Not saved. Record every set and a difficulty rating before finishing; this workout must still be open." };
+      : "Workout could not be saved. Reopen the workout and try again." };
   refresh(workoutId);
   return { status: "success", message: coachFinish ? "Workout saved to the client’s profile." : intent === "finish"
-    ? "Workout recorded. Your Coach can review completed, modified, missed and painful work."
+    ? "Workout saved."
     : "Workout started." };
 }
 export async function playerSetAction(role: "client" | "coach" | "owner", workoutId: string, setId: string, _state: ExecutionState, form: FormData): Promise<ExecutionState> {
@@ -58,4 +59,13 @@ export async function addCoachWorkoutSetAction(workoutId: string, exerciseId: st
   if (error || typeof data !== "string") return { status: "error", message: "Set could not be added. Reopen the active workout and try again." };
   refresh(workoutId);
   return { status: "success", message: "Extra set added.", addedSetId: data };
+}
+
+export async function cancelActiveCoachWorkout(workoutId: string): Promise<ExecutionState> {
+  const { supabase } = await requireRole("coach");
+  if (!/^[0-9a-f-]{36}$/i.test(workoutId)) return { status: "error", message: "Workout unavailable." };
+  const { error } = await supabase.rpc("cancel_active_coach_workout", { target_workout_id: workoutId });
+  if (error) return { status: "error", message: "Could not cancel this workout. It may already have been completed." };
+  refresh(workoutId);
+  return { status: "success", message: "Workout cancelled. Your booking is still on the schedule." };
 }

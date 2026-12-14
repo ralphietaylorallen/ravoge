@@ -23,6 +23,7 @@ async function sendBatch(id: string, filename: string, offset: number, blocks: W
 export function CoachWorkoutUpload() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
+  const notes = useRef<HTMLTextAreaElement>(null);
   const previousAttempts = useRef(new Map<string, string>());
   const [pending, setPending] = useState(false);
   const [progress, setProgress] = useState("");
@@ -30,8 +31,14 @@ export function CoachWorkoutUpload() {
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !input.current?.files?.length) return;
-    const files = [...input.current.files];
+    if (pending) return;
+    const text = notes.current?.value.trim();
+    const files = Array.from(input.current?.files ?? []);
+    if (!text && !files.length) {
+      setFailures(["Paste a workout or choose a file."]);
+      return;
+    }
+    if (text) files.unshift(new File([text], "Pasted workout examples.txt", { type: "text/plain" }));
     const failed: string[] = [];
     let active = 0;
     setPending(true);
@@ -62,6 +69,7 @@ export function CoachWorkoutUpload() {
       }
     }
     if (input.current) input.current.value = "";
+    if (notes.current && !failed.some(item => item.startsWith("Pasted workout examples.txt —"))) notes.current.value = "";
     setFailures(failed);
     setProgress(active ? `${active} ${active === 1 ? "file is" : "files are"} active in your workout library.` : "");
     setPending(false);
@@ -70,13 +78,16 @@ export function CoachWorkoutUpload() {
 
   return (
     <form onSubmit={upload} className={styles.panel} aria-busy={pending}>
-      <h3>Upload workouts</h3>
-      <p>Choose notes, CSV or Word files. In Google Docs, use File → Download → Microsoft Word (.docx) or Plain Text (.txt).</p>
+      <h3>Add your personal style</h3>
+      <p>Paste past workouts or add PDF, Word, CSV, or text files.</p>
       <p>Use workout templates without client names, contact details or health information.</p>
-      <label className={styles.field}>Workout files
-        <input ref={input} type="file" accept=".txt,.md,.csv,.docx" multiple required disabled={pending} />
+      <label className={styles.field}>Paste workouts
+        <textarea ref={notes} maxLength={100000} rows={5} disabled={pending} placeholder="Day 1: Kettlebell swings, goblet squats, rower intervals…" />
       </label>
-      <button className={styles.action} type="submit" disabled={pending}>{pending ? "Uploading…" : "Upload workouts"}</button>
+      <label className={styles.field}>Workout files
+        <input ref={input} type="file" accept=".txt,.md,.csv,.docx,.pdf" multiple disabled={pending} />
+      </label>
+      <button className={styles.action} type="submit" disabled={pending}>{pending ? "Saving…" : "Save workout examples"}</button>
       <p role="status">{progress}</p>
       {failures.length > 0 && <ul role="alert">{failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>}
     </form>
