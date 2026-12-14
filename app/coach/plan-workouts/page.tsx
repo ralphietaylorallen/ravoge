@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { bookedWorkoutDuration, bookingWorkoutSlot, coachClientIntakeHref, scheduledWorkoutTitle } from "@/lib/coach-workday";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
-import { PlanWorkoutForm, type SavedPlannerExercise } from "@/components/plan-workout-form";
+import { PlanWorkoutForm } from "@/components/plan-workout-form";
 import { GenerateWorkoutWeeks } from "@/components/generate-workout-weeks";
 import { GeneratePlannedWorkoutForm } from "@/components/generate-planned-workout-form";
 import { requireRole } from "@/lib/auth";
@@ -16,7 +16,7 @@ const asDate = (date: string) => new Date(`${date}T12:00:00Z`);
 const validDate = (date: string) => /^[2-9]\d{3}-\d{2}-\d{2}$/.test(date) &&
   Number.isFinite(asDate(date).getTime()) && asDate(date).toISOString().slice(0, 10) === date;
 export default async function CoachPlanWorkoutsPage({ searchParams }: {
-  searchParams: Promise<{ client?: string; date?: string; time?: string; duration?: string; edit?: string; rotation?: string; from?: string; notice?: string }>;
+  searchParams: Promise<{ client?: string; date?: string; time?: string; duration?: string; edit?: string; from?: string; notice?: string }>;
 }) {
   const query = await searchParams;
   const { membership, supabase, userId } = await requireRole("coach");
@@ -44,11 +44,8 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
   const start = localWeekStartDate(asDate(date), "UTC") ?? date;
   const days = Array.from({ length: 7 }, (_, i) => shiftLocalDate(start, i)!);
   const href = (day: string) => `/coach/plan-workouts?client=${selected?.id ?? ""}&date=${day}`;
-  const usesSavedWorkout = query.edit === "saved";
   const workoutNow = query.from === "now";
-  const requestedRotation = Number(query.rotation ?? 0);
-  const rotation = Number.isSafeInteger(requestedRotation) && requestedRotation >= 0 ? requestedRotation : 0;
-  const [workouts, bookings, drafts, equipment, savedPreview, intake] = selected ? await Promise.all([
+  const [workouts, bookings, drafts, equipment, intake] = selected ? await Promise.all([
     supabase.from("workout_assignments").select("id,title,scheduled_date,scheduled_time,status,paired_workout_group_id")
       .eq("organization_id", gym).eq("coach_user_id", userId).eq("client_user_id", selected.id)
       .gte("scheduled_date", start).lte("scheduled_date", days[6]).neq("status", "cancelled").order("scheduled_time"),
@@ -62,13 +59,9 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
       .gte("generation_context->>plannedDate", start).lte("generation_context->>plannedDate", days[6]).order("generated_at"),
     supabase.from("organization_equipment").select("name")
       .eq("organization_id", gym).eq("is_available", true).order("name"),
-    usesSavedWorkout ? supabase.rpc("get_saved_workout_planner_preview", {
-      target_gym_id: gym, target_client_id: selected.id, target_rotation: rotation,
-    }).abortSignal(AbortSignal.timeout(5000)) : null,
     supabase.from("client_intakes").select("session_duration_minutes,preferred_training_days")
       .eq("organization_id", gym).eq("client_user_id", selected.id).order("version", { ascending: false }).limit(1).maybeSingle(),
-  ]) : [null, null, null, null, null, null];
-  const preview = savedPreview?.data as { title: string; sourceKind: "reviewed" | "raw"; exercises: SavedPlannerExercise[]; variationCount: number } | null | undefined;
+  ]) : [null, null, null, null, null];
   const gymEquipment = [...new Set((equipment?.data ?? []).map(item => item.name.trim()).filter(Boolean))];
   const weekError = workouts?.error || bookings?.error || drafts?.error;
   const booked = (bookings?.data ?? []).map(booking => ({ ...booking, slot: bookingWorkoutSlot(booking), day: localDateInTimeZone(booking.starts_at, timezone) }));
@@ -77,7 +70,6 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
   const generatorTime = time ?? todaySlot.time.slice(0, 5);
   const matchingBooking = booked.find(booking => booking.session_type !== "Intake" && booking.day === date
     && bookingWorkoutSlot({ starts_at: booking.starts_at, timezone }).time === `${time}:00`);
-  const savedDuration = matchingBooking ? bookedWorkoutDuration(matchingBooking) : requestedDuration;
   const intakeDuration = intake?.data?.session_duration_minutes;
   const manualPreference = typeof intakeDuration === "number" && !isGeneratedWorkoutDuration(intakeDuration) ? intakeDuration : undefined;
   const duration = (matchingBooking ? bookedWorkoutDuration(matchingBooking) : undefined) ?? requestedDuration
@@ -164,23 +156,11 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
             <Link className={workspace.secondaryButton} href={`${base}/book`}>Book a Session</Link>
             <Link className={workspace.secondaryButton} href={`${base}?tab=progress`}>View Progress</Link>
           </div>
-          {!weekError && <details className={workspace.disclosure} id="workout-editor" open={query.edit === "manual" || usesSavedWorkout}>
-            <summary>{usesSavedWorkout ? "Review saved-workout draft" : "Add a coach-built workout"}</summary>
-            <p className={workspace.muted}>{dateLabel.format(asDate(date))}{!usesSavedWorkout && manualPreference && ` · Intake preference: ${manualPreference} minutes`}</p>
-            {usesSavedWorkout && intake && !intake.error && !intake.data && <p className={workspace.muted}>
-              This client’s intake is pending. <Link href={coachClientIntakeHref(selected.id)}>Complete Intake</Link> to generate a workout from their assessment.
-            </p>}
-            {usesSavedWorkout && (preview ? <p role="status" className={workspace.muted}>
-              Based on <strong>{preview.title}</strong>. {savedDuration && `${savedDuration}-minute session. `}
-              {preview.sourceKind === "raw" ? "Review the suggested sets, reps, or times before saving. " : ""}
-              Check the client’s restrictions and equipment, and set weights as needed.
-            </p> : <p role="status" className={workspace.muted}>{savedPreview?.error
-              ? "Saved workouts couldn’t be loaded. Refresh to try again or add exercises below."
-              : "Ravoge needs seven compatible exercises and a saved workout source to build a draft. Add exercises below."}</p>)}
-            {preview && time && (preview.variationCount > 1 ?
-              <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time}:${rotation}`} clients={options} clientId={selected.id} date={date} time={time} duration={requestedDuration} today={today} timezone={timezone} another workoutNow={workoutNow} /> :
-              <p className={workspace.muted}>One saved workout matches this client’s current setup.</p>)}
-            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}-${usesSavedWorkout ? `saved-${rotation}` : "manual"}`} clients={options} defaultClientId={selected.id} defaultDate={date} defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} savedExercises={preview?.exercises} workoutNow={workoutNow} />
+          {!weekError && <details className={workspace.disclosure} id="workout-editor" open={query.edit === "manual" || query.edit === "saved"}>
+            <summary>Add a coach-built workout</summary>
+            <p className={workspace.muted}>{dateLabel.format(asDate(date))}{manualPreference && ` · Intake preference: ${manualPreference} minutes`}</p>
+            <PlanWorkoutForm key={`${selected.id}-${date}-${time || ""}`} clients={options} defaultClientId={selected.id} defaultDate={date}
+              defaultTime={time} gymEquipment={gymEquipment} gymEquipmentUnavailable={Boolean(equipment?.error)} workoutNow={workoutNow} />
           </details>}
         </>}
       </>}

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireTrainerRole } from "@/lib/auth";
+import { requireRole, requireTrainerRole } from "@/lib/auth";
 
 export type ExecutionState = { status: "idle" | "success" | "error"; message?: string };
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -49,4 +49,24 @@ export async function coachCheckinAction(clientId: string,_state: ExecutionState
   if(error) return {status:"error",message:"Check-in could not be saved. Confirm the session and Client assignment are active."};
   revalidatePath(`/coach/clients/${clientId}`);
   return {status:"success",message:"All eight responses saved for this session."};
+}
+
+export async function sendWorkoutScoreAction(workoutId: string): Promise<ExecutionState> {
+  const { supabase } = await requireRole("coach");
+  if (!UUID.test(workoutId)) return { status: "error", message: "Workout unavailable." };
+  const { error } = await supabase.rpc("publish_coach_workout_summary", { target_workout_id: workoutId });
+  if (error) return { status: "error", message: "Score couldn’t be sent. Try again from the completed workout." };
+  revalidatePath("/client/profile");
+  revalidatePath("/client/progress");
+  revalidatePath(`/client/workouts/${workoutId}`);
+  return { status: "success", message: "Score sent to the client’s profile." };
+}
+
+export async function previewWorkoutSwap(draftId: string, sourceId: string, replacementId: string) {
+  const { supabase } = await requireRole("coach");
+  if (![draftId, sourceId, replacementId].every(id => UUID.test(id))) return { error: "Choose an eligible exercise." };
+  const { data, error } = await supabase.rpc("preview_catalog_workout_swap", {
+    target_draft: draftId, source_exercise: sourceId, replacement: replacementId,
+  });
+  return error || !data ? { error: "The substitution is unavailable. Reopen the draft and try again." } : { row: data };
 }

@@ -8,7 +8,9 @@ import { approvePrescriptionAction, type PrescriptionActionState } from "@/app/c
 
 import { loadInPounds, poundsInText } from "@/lib/weight-units";
 import styles from "./dashboard.module.css";
-import { defaultProtocol, estimateWorkoutSeconds, protocolTarget, type WorkoutProtocol } from "@/lib/workout-protocol";
+import workspace from "./coach-workspace.module.css";
+import { previewWorkoutSwap } from "@/app/coach/workout-actions";
+import { defaultProtocol, estimateWorkoutSeconds, protocolTarget, workoutSections, type WorkoutProtocol } from "@/lib/workout-protocol";
 import { WorkoutProtocolFields } from "./workout-protocol-fields";
 import { roundedPercentageLoad, type WeightCapability } from "@/lib/equipment-weights";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
@@ -77,6 +79,7 @@ export function PrescriptionReviewForm({
   lockedSchedule = false,
   showProgramBlocks = false,
   workoutNow = false,
+  catalogSwaps,
 }: {
   clientId: string;
   exercises: RecommendationExercise[];
@@ -96,6 +99,7 @@ export function PrescriptionReviewForm({
   lockedSchedule?: boolean;
   showProgramBlocks?: boolean;
   workoutNow?: boolean;
+  catalogSwaps?: Record<string, { id: string; name: string }[]>;
 }) {
   const demo=useDemo();
   const approve = demo?.approve ?? approvePrescriptionAction.bind(null, clientId, prescriptionId);
@@ -116,6 +120,30 @@ export function PrescriptionReviewForm({
   const [nextId, setNextId] = useState(exercises.length + 1);
   const firstOption = exerciseOptions[0];
   const [loadMessage, setLoadMessage] = useState("");
+  const [swapping, setSwapping] = useState<number | null>(null);
+  const [swapPending, setSwapPending] = useState(false);
+  const [swapError, setSwapError] = useState("");
+  const catalogPreview = !!catalogSwaps;
+  const rowsBySection = workoutSections(rows, row => row.protocol);
+
+  async function swap(row: ReviewRow, replacement: string) {
+    if (!replacement || swapPending) return;
+    setSwapPending(true);
+    setSwapError("");
+    try {
+      const result = await previewWorkoutSwap(prescriptionId, row.libraryExerciseId, replacement);
+      if (!result.row) { setSwapError(result.error ?? "Couldn’t swap the exercise."); return; }
+      setRows(current => current.map(item => item.rowId === row.rowId
+        ? { ...item, ...result.row, rowId: nextId } : item));
+      setNextId(id => id + 1);
+      setSwapping(null);
+    } catch {
+      setSwapError("Connection interrupted. Try the swap again.");
+    } finally {
+      setSwapPending(false);
+    }
+  }
+
 
   function addExercise() {
     if (!firstOption || rows.length >= 30) return;
@@ -154,7 +182,7 @@ export function PrescriptionReviewForm({
     }}>
       {quality && <input type="hidden" name="quality" value="yes"/>}
       <input type="hidden" name="draftRevision" value={revision}/>
-      <section aria-labelledby="workout-equipment">
+      {!catalogPreview && <>      <section aria-labelledby="workout-equipment">
         <h3 id="workout-equipment">Equipment for this workout</h3>
         <p>{requiredEquipment.length ? requiredEquipment.map(type => type.replaceAll("_", " ")).join(", ")
           : equipmentKnown ? "Bodyweight only" : "Check the exercise list for equipment."}</p>
@@ -167,7 +195,51 @@ export function PrescriptionReviewForm({
         <button className={workoutNow ? styles.secondaryAction : styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : automaticTitle ? "Assign to Client" : "Assign workout"}</button>
       </div>
 
+      </>}
       {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
+      {catalogPreview ? <>
+        <div className={workspace.previewBlocks}>
+          {rowsBySection.map(([label, section]) => <details className={workspace.previewBlock} key={label}>
+            <summary><span>{label}<small>{section.length} {section.length === 1 ? "exercise" : "exercises"} · {Math.ceil(estimateWorkoutSeconds(section) / 60)} min</small></span>
+              <span aria-hidden="true">⌄</span></summary>
+            <ul>{section.map(row => <li key={row.rowId}>
+              <div><strong>{row.name}</strong>
+                <small>{protocolTarget(row.sets, row.reps, row.protocol, false)}{row.restSeconds ? ` · ${row.restSeconds}s rest` : ""}</small>
+                {row.load != null ? <small>{startingLoadLabel(row.load, row.loadPrescription)}</small>
+                  : row.loadPrescription?.calibrationRequired ? <small>Coach to set load</small> : null}
+              </div>
+              {!!catalogSwaps[row.libraryExerciseId]?.some(option => !rows.some(r => r.libraryExerciseId === option.id)) &&
+                <button className={workspace.secondaryButton} type="button" disabled={swapPending || pending}
+                  onClick={() => { setSwapping(swapping === row.rowId ? null : row.rowId); setSwapError(""); }}
+                  aria-expanded={swapping === row.rowId} aria-label={`Swap ${row.name}`}>Swap</button>}
+              {swapping === row.rowId && <label className={styles.field}>Replace {row.name}
+                <select aria-label={`Replacement for ${row.name}`} value="" disabled={swapPending || pending}
+                  onChange={event => void swap(row, event.target.value)}>
+                  <option value="">Choose an exercise</option>
+                  {catalogSwaps[row.libraryExerciseId]?.filter(option => !rows.some(r => r.libraryExerciseId === option.id))
+                    .map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+              </label>}
+            </li>)}</ul>
+          </details>)}
+        </div>
+        {swapPending && <p role="status">Checking the replacement and starting load…</p>}
+        {swapError && <p className={workspace.buildError} role="alert">{swapError}</p>}
+      <section className={workspace.previewEquipment} aria-labelledby="workout-equipment">
+        <h3 id="workout-equipment">Equipment for this workout</h3>
+        <p>{requiredEquipment.length ? requiredEquipment.map(type => type.replaceAll("_", " ")).join(", ")
+          : equipmentKnown ? "Bodyweight only" : "Check the exercise list for equipment."}</p>
+      </section>
+      <div className={workspace.previewActions}>
+        {workoutNow && <button className={workspace.primaryButton} disabled={pending || swapPending} type="submit" name="intent" value="start" onClick={() => setIntent("start")}>
+          {pending && intent === "start" ? "Starting…" : "Start workout"} <span aria-hidden="true">→</span>
+        </button>}
+        <button className={workoutNow ? workspace.secondaryButton : workspace.primaryButton} disabled={pending || swapPending} type="submit" name="intent" value="assign" onClick={() => setIntent("assign")}>
+          {pending && intent === "assign" ? "Assigning…" : "Assign to client"}
+        </button>
+      </div>
+
+      </> : <>
       <ol className={styles.draftOverview} aria-label="Workout at a glance">
         {rows.map((row, index) => {
           const block = programBlockLabel(row.protocol);
@@ -183,6 +255,7 @@ export function PrescriptionReviewForm({
           </li>;
         })}
       </ol>
+      </>}
       <details className={styles.operationCard}>
         <summary>Schedule and coach notes</summary>
         <div className={styles.formColumns}>
@@ -199,7 +272,7 @@ export function PrescriptionReviewForm({
 
       </details>
       <details className={styles.operationCard}>
-        <summary>Customize workout</summary>
+        <summary>{catalogPreview ? "Edit workout" : "Customize workout"}</summary>
       <div className={styles.exerciseHeader}><h3>Edit workout</h3><button className={styles.textAction} onClick={addExercise} type="button">+ Add exercise</button></div>
       <div className={styles.reviewList}>
         {rows.map((row, index) => {

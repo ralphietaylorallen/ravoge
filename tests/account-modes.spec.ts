@@ -16,6 +16,7 @@ test("one Coach identity creates Client access, switches views and keeps single-
     await p.getByRole("button", {name:"Login",exact:true}).click();
   }
   await login(page, coach); await expect(page).toHaveURL(/\/coach$/);
+  await page.getByRole("navigation", { name: "coach navigation" }).getByText("More", { exact: true }).click();
   await page.getByRole("link", {name:"Switch view",exact:true}).click();
   await page.getByRole("button", {name:"Create my Client profile"}).click();
   await acceptClientSignupAgreements(page);
@@ -27,6 +28,7 @@ test("one Coach identity creates Client access, switches views and keeps single-
   await expect(page.getByRole("button",{name:"Create my Client profile"})).toHaveCount(0);
   await page.getByRole("button",{name:"Open Coach view"}).click();
   await expect(page).toHaveURL(/\/coach$/);
+  await page.getByRole("navigation", { name: "coach navigation" }).getByText("More", { exact: true }).click();
   await page.getByRole("button",{name:"Log out",exact:true}).click();
   await login(page, coach); await expect(page).toHaveURL(/\/access$/);
   for (const width of [390,820,1440]) {

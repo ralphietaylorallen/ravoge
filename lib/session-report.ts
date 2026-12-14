@@ -23,7 +23,7 @@ export type ReportExercise = {
  exercise_library:{id:string;name:string;equipment_requirements:string[];measurement:string;laterality:string}|null;workout_sets:ReportSet[];
 };
 export type SessionFacts = {
- workout:{id:string;organization_id:string;client_user_id:string;coach_user_id:string;title:string;scheduled_date:string;status:string;completed_at:string|null;
+ workout:{id:string;coach_led?:boolean;organization_id:string;client_user_id:string;coach_user_id:string;title:string;scheduled_date:string;status:string;completed_at:string|null;
  execution_duration_minutes:number|null;execution_coach_notes:string|null;client_feedback:string|null;client_difficulty:number|null;instructions:string|null};
  timezone:string;gymName:string;clientName:string;coachName:string|null;previous_report_ids:string[];exercises:ReportExercise[];
 };

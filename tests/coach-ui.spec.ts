@@ -79,8 +79,7 @@ test("Coach calendar persists daily selections and onboarding lives in Add Clien
     await page.screenshot({ path: `test-results/coach-ui-add-client-${width}.png`, fullPage: true });
     const logo = page.locator('a[aria-label="Ravoge home"]:visible').first();
     await expect(logo).toHaveAttribute("href", "/coach");
-    await expect(logo.locator("img")).toBeVisible();
-    expect(await logo.locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    await expect(logo).toHaveText("RAVOGE");
     await logo.focus(); await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/coach$/);
   }

@@ -9,10 +9,10 @@ import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
 
-export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, duration, another = false, replaceDraftId, workoutNow = false, manualPreference }: {
-  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; duration?: 45 | 60; another?: boolean; replaceDraftId?: string; workoutNow?: boolean; manualPreference?: number;
+export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, duration, replaceDraftId, manualPreference }: {
+  clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; duration?: 45 | 60; replaceDraftId?: string; manualPreference?: number;
 }) {
-  const compact = another || !!replaceDraftId;
+  const compact = !!replaceDraftId;
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -46,7 +46,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
     try {
       const response = await fetch(`/api/coach/clients/${form.get("clientId")}/workouts/plan`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), durationMinutes: form.has("durationMinutes") ? Number(form.get("durationMinutes")) : undefined, replaceDraftId, anotherSavedWorkout: another, workoutNow }),
+        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), durationMinutes: form.has("durationMinutes") ? Number(form.get("durationMinutes")) : undefined, replaceDraftId }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
@@ -71,12 +71,12 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
       <p className={workspace.muted}>Choose the client, time, and session length. Booked sessions use the length on the calendar.</p>
       {manualPreference && <p className={workspace.muted}>Intake preference is {manualPreference} minutes. Choose 45 or 60 minutes for automatic generation, or <Link href={`/coach/plan-workouts?client=${clientId}&date=${date}&edit=manual#workout-editor`}>build the workout yourself</Link>.</p>}
     </>}
-    <form className={styles.form} onSubmit={generate} aria-label={another ? "Try another saved workout" : "Generate a planned workout"}>
+    <form className={styles.form} onSubmit={generate} aria-label="Generate a planned workout">
       {compact ? <>
         <input name="clientId" type="hidden" value={clientId} />
         <input name="date" type="hidden" value={date} />
         <input name="time" type="hidden" value={time ?? ""} />
-        {(!another || duration) && <input name="durationMinutes" type="hidden" value={duration ?? 60} />}
+        <input name="durationMinutes" type="hidden" value={duration ?? 60} />
       </> : <fieldset className={workspace.generatorFields} disabled={pending || changingClient}>
         <label className={styles.field}>Client<select name="clientId" value={selectedClient} onChange={event => chooseClient(event.currentTarget)} required>
           {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
@@ -89,7 +89,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
         </select></label>
       </fieldset>}
       <div className={workspace.actionStrip}><button className={workspace.primaryButton} disabled={pending || changingClient}>
-        {changingClient ? "Loading client…" : pending ? "Generating…" : another ? "Try another saved workout" : connectionInterrupted ? "Retry generation" : replaceDraftId ? "Generate Another Draft" : "Generate Workout"}
+        {changingClient ? "Loading client…" : pending ? "Generating…" : connectionInterrupted ? "Retry generation" : replaceDraftId ? "Generate Another Draft" : "Generate Workout"}
       </button>{!compact && <span className={workspace.muted}>Times use {timezone}.</span>}</div>
       {pending && <p role="status">Preparing the workout for {clients.find(client => client.id === selectedClient)?.name ?? "this client"}…</p>}
       {error && <p role="alert" className={`${styles.notice} ${styles.error}`}>{error}</p>}

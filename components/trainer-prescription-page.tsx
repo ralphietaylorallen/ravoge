@@ -11,13 +11,15 @@ import { PrepareSessionWorkout } from "@/components/prepare-session-workout";
 import { PrescriptionReviewForm, type RecommendationExercise } from "@/components/prescription-review-form";
 import { requireRole } from "@/lib/auth";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
-import { FALLBACK_MESSAGE, type GenerationInput, type AssistedWorkout } from "@/lib/workout-generation";
+import type { SavedWorkoutContext, HistoricalWorkoutEvidence, HistoricalWorkoutProvenance, HistoricalCoachReview } from "@/lib/saved-workout-context";
+import { workoutBuildHref, validateWorkoutBuildOptions } from "@/lib/workout-build-options";
+import workspace from "./coach-workspace.module.css";
 import { TRAINING_FOCUS } from "@/lib/training-focus";
-import { programmingEvidence } from "@/lib/programming-evidence";
 
-import type { EvidenceCollection } from "@/lib/exercise-evidence";
+
+
 import type { LoadPrescription } from "@/lib/starting-load";
-import type { ProvenanceAudit } from "@/lib/workout-provenance";
+
 
 export async function TrainerPrescriptionPage({ params, role="coach", searchParams }: { role?:"coach"|"owner"; params: Promise<{ clientId: string; prescriptionId: string }>; searchParams?: Promise<{ mode?: string }> }) {
   const { clientId, prescriptionId } = await params;
@@ -34,6 +36,10 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     supabase.from("exercise_load_rules").select("exercise_id,organization_id,version,weight_semantics,prescription_type").eq("active", true).order("version", { ascending: false }),
   ]);
   if (!client || !prescription) notFound();
+  const catalog = prescription.engine_version === "prescription-v0.4-catalog";
+  const { data: swaps } = catalog && role === "coach" ? await supabase.rpc("get_catalog_draft_swaps", {
+    target_draft: prescriptionId,
+  }) : { data: null };
   const savedDraft=savedWorkoutPreparation(prescription.generation_context?.coachDraft);
   const draftRows = (savedDraft?.exercises ?? prescription.original_recommendation) as RecommendationExercise[];
   const hasPendingLoad = draftRows.some(row => row.load == null && row.loadPrescription?.calibrationRequired);
@@ -62,14 +68,14 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
   const slot = preparedBooking ? bookingWorkoutSlot(preparedBooking) : plannedDate && plannedTime ? { date: plannedDate, time: plannedTime } : undefined;
   const planHref = `/coach/plan-workouts?client=${clientId}${slot ? `&date=${slot.date}` : ""}`;
   const returnToPlan = role === "coach" && (mode === "plan" || !!plannedDate);
-  const snapshot = prescription.generation_context?.trainingSnapshot as GenerationInput | undefined;
+  const snapshot = prescription.generation_context?.trainingSnapshot as SavedWorkoutContext | undefined;
   const savedProgramSession = prescription.generation_context?.programSession as ProgramSession | undefined;
   const programSession = savedProgramSession && Number.isInteger(savedProgramSession.phase)
     && Number.isInteger(savedProgramSession.week) && Number.isInteger(savedProgramSession.day)
     && typeof savedProgramSession.emphasis === "string" ? savedProgramSession : undefined;
-  const evidence=prescription.generation_context?.evidence as EvidenceCollection|undefined;
-  const provenance=prescription.generation_context?.provenanceAudit as ProvenanceAudit|undefined;
-  const coachReview=prescription.generation_context?.coachReview as AssistedWorkout["coachReview"];
+  const evidence=prescription.generation_context?.evidence as HistoricalWorkoutEvidence|undefined;
+  const provenance=prescription.generation_context?.provenanceAudit as HistoricalWorkoutProvenance|undefined;
+  const coachReview=prescription.generation_context?.coachReview as HistoricalCoachReview | undefined;
   const currentRules = new Map<string, NonNullable<typeof loadRules>[number]>();
   for (const rule of loadRules ?? []) {
     const previous = currentRules.get(rule.exercise_id);
@@ -81,10 +87,15 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
   const programFallback = prescription.generation_context?.generationDetails?.model === "ravoge-program-v1";
   const today = localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE);
   const assignedDate = slot?.date ?? savedDraft?.scheduledDate ?? today;
+  const builderHref = workoutBuildHref(clientId, validateWorkoutBuildOptions(prescription.generation_context?.workoutBuild));
   const retryHref = bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}` : `/${role}/workout-now?client=${clientId}`;
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coach?.full_name ?? "Coach"} role={role}>
-    <Link className={styles.backLink} href={returnToPlan ? planHref : bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}${preparing ? "?mode=prepare" : ""}` : `/${role}/clients/${clientId}`}>{returnToPlan ? "← Back to Plan" : bookingId ? "← Back to session" : `← Back to ${client.full_name}`}</Link>
-    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Workout ready</h2></div><p>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {programSession?.emphasis ?? prescription.objective}</p></div>
+    <Link className={styles.backLink} href={mode === "now" ? builderHref : returnToPlan ? planHref : bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}${preparing ? "?mode=prepare" : ""}` : `/${role}/clients/${clientId}`}>{mode === "now" ? "← Build your workout" : returnToPlan ? "← Back to Plan" : bookingId ? "← Back to session" : `← Back to ${client.full_name}`}</Link>
+    {catalog ? <header className={workspace.workdayHeading}><div>
+      <h1>Your workout is ready</h1>
+      <p className={workspace.muted}>{client.full_name} · {prescription.objective}</p>
+      <p className={workspace.kicker}>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {reviewRows.length} exercises</p>
+    </div></header> : <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Workout ready</h2></div><p>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {programSession?.emphasis ?? prescription.objective}</p></div>}
     {programSession && <div className={styles.notice}>
       <p>{typeof programSession.phaseName === "string" ? programSession.phaseName : `Phase ${programSession.phase}`} · Week {programSession.week} · Session {programSession.day}</p>
     </div>}
@@ -97,7 +108,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     </section>}
     {bookingId&&preparedBooking&&<p className={styles.notice}>Prepared for <Link href={`/${role}/clients/${clientId}/sessions/${bookingId}`}>{new Date(preparedBooking.starts_at).toLocaleString("en-US",{timeZone:preparedBooking.timezone,dateStyle:"full",timeStyle:"short"})}</Link>. The day-of-session readiness check is still required separately.</p>}
     {prescription.generation_context?.intakeReviewRequired&&<p role="alert">Intake updated. Generate a new workout before assigning.</p>}
-    <PrescriptionReviewForm workoutNow={role === "coach" && assignedDate <= today} showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
+    <PrescriptionReviewForm workoutNow={role === "coach" && assignedDate <= today} showProgramBlocks={!!programSession || catalog} catalogSwaps={catalog ? swaps ?? {} : undefined} automaticTitle={role === "coach"}
       scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
       weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
       duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={reviewRows}
@@ -112,7 +123,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
       {provenance&&<><p>Gym programming: <strong>{provenance.gymPercentage}%</strong> · {provenance.gymBouts} of {provenance.totalBouts} main-work bouts. Warm-up and cooldown are excluded.</p><ul>{provenance.rows.map((r,index)=><li key={index}>{recommendation[index]?.name}: {r.referenceId?`Gym reference · ${r.segmentKey}`:programSession?"Approved exercise catalog":"External substitution"}. {r.adaptation}{r.substitutionReason&&` Reason: ${r.substitutionReason}`}</li>)}</ul></>}
       {evidence&&<><h4>Verified exercise guidance</h4><p>{evidence.mode === "reviewed_cache" ? "Used reviewed general training guidance from Ravoge’s source library." : evidence.cacheHit ? "Reused evidence previously retrieved for this training context." : "Evidence retrieved for this training context."} Population guidance is not personal medical clearance.</p><ul>{evidence.sources.map(s=><li key={s.id}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a><p>{s.applicability}</p><p>{evidence.mode === "reviewed_cache" ? "Reviewed" : "Retrieved"} {s.retrievedAt.slice(0, 10)}{s.publishedAt?` · Published ${s.publishedAt}`:" · Publication date not established"}</p><ul>{s.recommendations.map(r=><li key={r}>{r}</li>)}</ul><p>Limitations: {s.limitations.join(" ")}</p></li>)}</ul></>}
       <p role="status">{programFallback ? "Draft generated from the client’s saved training plan, approved exercises and current gym equipment."
-        : fallback ? FALLBACK_MESSAGE : prescription.engine_version.endsWith("-openai") ? "OpenAI-assisted draft, validated against approved exercises and current gym equipment." : "Deterministic intake-based generation."}</p>
+        : fallback ? "This archived draft used the previous backup generator." : prescription.engine_version.endsWith("-openai") ? "OpenAI-assisted draft, validated against approved exercises and current gym equipment." : "Deterministic intake-based generation."}</p>
       {snapshot && <><p>Goal: {snapshot.goal.replaceAll("_", " ")}{snapshot.secondaryGoal ? ` · ${snapshot.secondaryGoal.replaceAll("_", " ")}` : ""}. {snapshot.experience} experience · {snapshot.frequency} sessions/week · {snapshot.duration}-minute preference.</p>
         {snapshot.trainingFocus && <p>Client focus: {TRAINING_FOCUS[snapshot.trainingFocus]}.</p>}
         <p>Equipment: {snapshot.equipment.join(", ").replaceAll("_", " ") || "Bodyweight only"}.</p>
@@ -124,7 +135,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
         {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment sizes are unlisted. Choose any missing load on the first set.</p>}</>}
     </section>
     </details>
-    {role === "coach" && (bookingId || !plannedDate) && <details className={styles.operationCard}><summary>Generate another draft</summary><PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} /></details>}
+    {role === "coach" && mode !== "now" && (bookingId || !plannedDate) && <details className={styles.operationCard}><summary>Generate another draft</summary><PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} /></details>}
     {role === "coach" && plannedDate && plannedTime && !bookingId && <details className={styles.operationCard}><summary>Generate another draft</summary><GeneratePlannedWorkoutForm
       clients={[{ id: clientId, name: client.full_name }]} clientId={clientId} date={plannedDate} time={plannedTime.slice(0, 5)}
       today={localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
@@ -135,7 +146,6 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
       <p>Weight context: current weight {canonicalPounds(snapshot.bodyComposition.weightKg)} lb · current muscle {canonicalPounds(snapshot.bodyComposition.skeletalMuscleMassKg)} lb · goal weight {canonicalPounds(snapshot.targets.weightKg)} lb · goal muscle {canonicalPounds(snapshot.targets.skeletalMuscleMassKg)} lb.</p>
       <p>Available equipment weights (lb): {snapshot.weightCapabilities?.map(c=>`${c.type}: ${c.minLb??"unknown"}–${c.maxLb??"unknown"}; exact sizes ${c.sizesLb?.join(", ")||"unknown"}`).join(" · ")||"Not confirmed"}. Facilities: {snapshot.facilities?.map(f=>`${f.type} · ${f.length} ${f.unit}`).join(", ")||"None confirmed"}.</p></>}
       <p>Rules: {prescription.generation_context?.rulesVersion}. Starting weights use saved measurements and results, not AI guesses.</p>
-      {!evidence&&<><h3>Programming evidence</h3><p>Cached source summaries · {programmingEvidence().reviewedAt}. No live web research occurred during generation.{programmingEvidence().reviewDue?' Source-cache review is due.':''}</p><ul>{programmingEvidence().sources.map(source=><li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>)}</ul><p>Population-level guidance, not individual medical clearance or a promise of results.</p></>}
     </details>
   </DashboardShell>;
 }

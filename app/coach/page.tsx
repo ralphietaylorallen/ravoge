@@ -1,7 +1,6 @@
 import { CoachDashboardSummary } from "@/components/coach-dashboard-summary";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { requireRole } from "@/lib/auth";
-import { getProfileThumbnailUrl } from "@/lib/profile-images";
 
 export default async function CoachPage() {
   const { membership, supabase, userId } = await requireRole("coach");
@@ -12,16 +11,12 @@ export default async function CoachPage() {
   ]);
   const ids = (assignments ?? []).map(row => row.client_user_id);
   const { data: clients, error: clientError } = ids.length
-    ? await supabase.from("profiles").select("id,full_name,preferred_name,avatar_path").in("id", ids)
+    ? await supabase.from("profiles").select("id,full_name,preferred_name").in("id", ids)
     : { data: [], error: null };
-  const photos = new Map(await Promise.all((clients ?? []).map(async client =>
-    [client.id, await getProfileThumbnailUrl(supabase, client.avatar_path)] as const
-  )));
-
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={profile?.preferred_name || profile?.full_name || "Coach"} role="coach">
     <CoachDashboardSummary
       organizationId={membership.organization_id} timezone={organization?.timezone ?? "America/Denver"}
-      supabase={supabase} userId={userId} clients={clients ?? []} photos={photos}
+      supabase={supabase} userId={userId} clients={clients ?? []}
       clientError={!!(assignmentError || clientError)}
     />
   </DashboardShell>;

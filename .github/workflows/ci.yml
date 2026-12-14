@@ -39,6 +39,10 @@ jobs:
         with:
           version: 2.117.0
       - run: supabase start
+      - name: Verify pre-cutover database fixtures
+        run: |
+          supabase db reset --local --version 20261214172746
+          SUPABASE_DB_TARGET=local RAVOGE_PRE_CATALOG_TESTS=yes node scripts/run-database-tests.mjs
       - run: supabase db reset --local
       - run: supabase db lint --local --level error
       - run: SUPABASE_DB_TARGET=local node scripts/run-database-tests.mjs

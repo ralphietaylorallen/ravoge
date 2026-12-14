@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { NavigationIcon } from "./icons";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
-export function DashboardNavigation({ role, items }: { role: string; items: { href: string; label: string }[] }) {
+export function DashboardNavigation({ role, items, accountActions }: { role: string; items: { href: string; label: string }[]; accountActions?: ReactNode }) {
   const pathname = usePathname();
   const toolsMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -77,15 +77,15 @@ export function DashboardNavigation({ role, items }: { role: string; items: { hr
     {primaryItems.map(item => <Link aria-current={isActive(item.href) ? "page" : undefined} href={item.href} key={item.href}>
       <NavigationIcon className={styles.navGlyph} href={item.href} />
       {role === "coach" && item.href === "/coach/plan-workouts"
-        ? <><span className={workspace.longLabel}>{item.label}</span><span className={workspace.shortLabel}>Plan</span></>
+        ? <span>{item.label}</span>
         : <span>{item.label}</span>}
     </Link>)}
     {tools.length > 0 && <details ref={toolsMenu} className={workspace.tools} data-active={tools.some(item => isActive(item.href)) || undefined}>
-      <summary><NavigationIcon className={styles.navGlyph} href="/coach/more" /> <span>More</span></summary>
+      <summary><span>More</span> <span aria-hidden="true">⌄</span></summary>
       <div className={workspace.toolsLinks}>{tools.map(item => <Link aria-current={isActive(item.href) ? "page" : undefined} href={item.href} key={item.href}
         onClick={() => { if (toolsMenu.current) toolsMenu.current.open = false; }}>
         <NavigationIcon className={styles.navGlyph} href={item.href} />{item.label}
-      </Link>)}</div>
+      </Link>)}{accountActions}</div>
     </details>}
   </nav>;
 }

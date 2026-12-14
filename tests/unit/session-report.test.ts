@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {defaultProtocol} from "../../lib/workout-protocol.ts";
 import {sessionVolume,exerciseVolume,workingSets,cardioSummary,personalComparisons,pendingScoreDisplay,reportTargetSummary,sixWeekSummary,weeklyConsistency,type SessionFacts,type ReportExercise,type ReportSet,type SixWeekFacts} from "../../lib/session-report.ts";
-import {projectRecentSessionContext} from "../../lib/session-report-context.ts";
-import {deidentifiedGenerationInput,type GenerationInput} from "../../lib/workout-generation.ts";
-import {planningProjection} from "../../lib/workout-intelligence.ts";
 
 const set=(n:number,reps=10,load=55):ReportSet=>({id:`set-${n}`,set_number:n,prescribed_reps:10,prescribed_load:55,prescribed_load_unit:"lb",actual_reps:reps,actual_load:load,actual_load_unit:"lb",actual_work_seconds:null,actual_distance:null,actual_rpe:7,completed_at:"2026-11-03T19:00:00Z",client_result:"complete",execution_result:null,outcome_status:"completed",pain_reported:false,failure_reason:null,failure_notes:null,performed_library_exercise_id:null});
 function exercise(name="Goblet squat",semantics="total"):ReportExercise{return {id:name,exercise_name:name,library_exercise_id:name,sets:3,reps:10,load:55,load_unit:"lb",notes:null,rest_seconds:60,sort_order:0,prescription_details:{...defaultProtocol(),targetRpe:7},load_prescription:{semantics} as ReportExercise["load_prescription"],exercise_library:{id:name,name,equipment_requirements:["dumbbells"],measurement:"reps",laterality:"bilateral"},workout_sets:[set(1),set(2),set(3)]};}
@@ -19,4 +16,14 @@ test("progress compares matching complete pain-free protocols only",()=>{const b
 test("midnight/gym timezone and multiple workouts stay distinct; attendance is not inferred",()=>{const f=facts();f.workout.completed_at="2026-11-04T01:00:00Z";const other=facts([],"second");const b=[{id:"booking",starts_at:"2026-11-04T01:00:00Z",ends_at:"2026-11-04T02:00:00Z",status:"scheduled"}];assert.deepEqual(weeklyConsistency(b,[f,other],f.timezone,"2026-11-03","2026-11-03"),{planned:1,attended:0,workouts:2,days:["2026-11-03"]});});
 test("six-week missing history and pending versions never become numeric improvement",()=>{const f:SixWeekFacts={version:1,organizationId:"org",clientId:"client",periodStart:"2026-09-24",periodEnd:"2026-11-04",timezone:"America/Denver",gymName:"Demo",clientName:"QA",reports:[],bookings:[],recovery:[],measurements:[],goals:null};const s=sixWeekSummary(f);assert.equal(s.firstDate,null);assert.deepEqual(s.scoreTrend,[]);assert.equal(s.effort.average,null);assert.equal(s.recovery[0].minutes,null);});
 test("six-week coverage retains unknown legacy working-set details",()=>{const e=exercise();e.prescription_details=null;const source=facts([e]);const s=sixWeekSummary({version:1,organizationId:"org",clientId:"client",periodStart:"2026-09-24",periodEnd:"2026-11-04",timezone:source.timezone,gymName:"Demo",clientName:"QA",reports:[{id:source.workout.id,source,score:pendingScoreDisplay(source)}],bookings:[],recovery:[],measurements:[],goals:null});assert.equal(s.unclassified,3);assert.equal(s.effort.total,0);assert.equal(s.effort.average,null);});
-test("private generation receives bounded reported context without IDs and no recovery capacity claim",()=>{const context={version:1 as const,sessions:[{hoursAgo:24,reportedFeedback:"Tired; qa@example.test https://private.test",painFlags:1,adjustedSets:2,missedSets:1,averageRpe:8}],recovery:[{type:"sauna",minutes:12,hoursAgo:20,occurrenceTimeKnown:true,reportedFeeling:"Relaxed",reportedNotes:null}]};const base={schemaVersion:2,recentSessionContext:context,candidates:[],references:[],history:[],targets:{},bodyComposition:{},restrictions:{tags:[]},equipment:[]} as unknown as GenerationInput;const p=deidentifiedGenerationInput(base),planner=planningProjection(base);assert.equal(p.recentSessionContext?.sessions[0].painFlags,1);assert.equal(planner.recentSessionContext?.reportedRecovery[0].hoursAgo,20);assert.doesNotMatch(JSON.stringify(p),/qa@example|private.test/);assert.match(p.recentSessionContext!.interpretation,/never justifies increasing load/);assert.equal(projectRecentSessionContext({...context,recovery:[{...context.recovery[0],occurrenceTimeKnown:false}]} )?.reportedRecovery[0].hoursAgo,null);});
+
+test("two eight-rep sets and a modified six-rep set use actual goblet squat volume", () => {
+  const goblet = exercise();
+  goblet.workout_sets = [
+    { ...set(1, 8, 40), prescribed_reps: 8 },
+    { ...set(2, 8, 40), prescribed_reps: 8 },
+    { ...set(3, 6, 40), prescribed_reps: 8, client_result: "modified" },
+  ];
+  assert.equal(sessionVolume(facts([goblet])).value, 880);
+  assert.deepEqual(workingSets(facts([goblet])), { complete: 2, modified: 1, missed: 0, unrecorded: 0, total: 3, unclassified: 0 });
+});

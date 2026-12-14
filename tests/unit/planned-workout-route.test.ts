@@ -6,15 +6,9 @@ import { isGeneratedWorkoutDuration } from "../../lib/planned-workout-duration.t
 import { validLocalDate } from "../../lib/coach-availability.ts";
 
 const clientId = "fe000000-0000-4000-8000-000000000003";
-function harness({ role = "coach", workoutId, generationFailure, rotationDenied = false }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean; needsInitialIntake?: boolean }; rotationDenied?: boolean } = {}) {
+function harness({ role = "coach", workoutId, generationFailure }: { role?: string; workoutId?: string; generationFailure?: { status: number; needsInitialIntake?: boolean }; } = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
-  let rotation = 0;
-  const supabase = { rpc(name: string, args: unknown) {
-    calls.push({ name, args: [args] });
-    assert.equal(name, "advance_saved_workout_planner_rotation");
-    assert.deepEqual(args, { target_gym_id: "gym", target_client_id: clientId });
-    return { abortSignal: async () => rotationDenied ? { data: null, error: { code: "42501" } } : { data: ++rotation, error: null } };
-  } };
+  const supabase = {};
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown, options: { status: number }) => Response.json(body, options) } },
     "@/lib/auth": { getVerifiedUser: async () => ({ supabase, userId: "coach" }), getActiveMembership: async () => ({ role, organization_id: "gym" }) },
@@ -50,23 +44,20 @@ test("Plan generates for the selected client, date and time and returns to sched
   assert.ok(!h.calls.some(call => call.name.includes("training_readiness")));
 });
 
-test("Plan reopens an existing workout and falls back to a saved-source preview for programming failures", async () => {
+test("Plan reopens an existing session and surfaces catalog failures directly", async () => {
   const existing = harness({ workoutId: "existing" });
   assert.equal((await (await existing.run()).json()).url, `/coach/clients/${clientId}/workouts/existing`);
   for (const status of [409, 429, 503]) {
-    const h = harness({ generationFailure: { status, canUseSavedWorkout: true } });
+    const h = harness({ generationFailure: { status } });
     const response = await h.run();
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).url, `/coach/plan-workouts?client=${clientId}&date=2027-01-05&time=09%3A30&edit=saved&rotation=1#workout-editor`);
-    assert.deepEqual(h.calls.map(call => call.name), ["generate", "advance_saved_workout_planner_rotation"]);
-    assert.match((await (await h.run()).json()).url, /edit=saved&rotation=2#workout-editor$/);
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).error, "Generation failed");
+    assert.deepEqual(h.calls.map(call => call.name), ["generate"]);
   }
-  assert.equal((await harness({ generationFailure: { status: 409 } }).run()).status, 409);
-  assert.equal((await harness({ generationFailure: { status: 409, canUseSavedWorkout: true }, rotationDenied: true }).run()).status, 403);
 });
 
 test("Plan sends the selected duration and does not substitute an untimed preview", async () => {
-  const h = harness({ generationFailure: { status: 409, canUseSavedWorkout: true } });
+  const h = harness({ generationFailure: { status: 409 } });
   const slot = { date: "2027-01-05", time: "09:30" };
   for (const durationMinutes of [45, 60]) assert.equal((await h.run({ ...slot, durationMinutes })).status, 409);
   assert.equal((await h.run({ ...slot, durationMinutes: 30 })).status, 400);
@@ -75,29 +66,11 @@ test("Plan sends the selected duration and does not substitute an untimed previe
   ]);
 });
 
-test("Generate Workout opens a gym starter draft for clients awaiting their first intake", async () => {
-  for (const durationMinutes of [45, 60]) {
-    const h = harness({ generationFailure: { status: 409, canUseSavedWorkout: true, needsInitialIntake: true } });
-    const body = { date: "2027-01-05", time: "09:30", durationMinutes, regenerate: true };
-    const response = await h.run(body);
-    assert.equal(response.status, 200);
-    const { url } = await response.json();
-    const review = new URL(url, "https://ravoge.com");
-    assert.equal(review.searchParams.get("duration"), String(durationMinutes));
-    assert.equal(review.searchParams.get("edit"), "saved");
-    assert.equal(review.hash, "#workout-editor");
-    assert.deepEqual(h.calls.map(call => call.name), ["generate", "advance_saved_workout_planner_rotation"]);
-    const alternative = await h.run({ ...body, anotherSavedWorkout: true, regenerate: false });
-    assert.match((await alternative.json()).url, new RegExp(`rotation=2&duration=${durationMinutes}#workout-editor$`));
-  }
-});
-
-test("Generate another workout moves to the next saved draft without running AI", async () => {
-  const h = harness();
-  const response = await h.run({ date: "2027-01-05", time: "09:30", anotherSavedWorkout: true });
-  assert.equal(response.status, 200);
-  assert.match((await response.json()).url, /edit=saved&rotation=1#workout-editor$/);
-  assert.deepEqual(h.calls.map(call => call.name), ["advance_saved_workout_planner_rotation"]);
+test("Planned generation requires an intake and never rotates in a saved template", async () => {
+  const h = harness({ generationFailure: { status: 409, needsInitialIntake: true } });
+  const body = { date: "2027-01-05", time: "09:30", durationMinutes: 45 };
+  assert.equal((await h.run(body)).status, 409);
+  assert.deepEqual(h.calls.map(call => call.name), ["generate"]);
 });
 
 test("Plan rejects other roles, foreign origins and invalid dates or times before generation", async () => {

@@ -1,2 +1,4 @@
-import {WorkoutNowPage} from '@/components/workout-now-page';
-export default function Page(props:{searchParams:Promise<{client?:string;workout?:string}>}) {return <WorkoutNowPage {...props} role="coach"/>;}
+import { WorkoutNowPage, type WorkoutNowQuery } from "@/components/workout-now-page";
+export default function CoachWorkoutNowPage(props: { searchParams: Promise<WorkoutNowQuery> }) {
+  return <WorkoutNowPage {...props} role="coach" />;
+}

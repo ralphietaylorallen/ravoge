@@ -80,7 +80,7 @@ end $$;
 select set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000003',true);
 do $$ begin
  if (select count(*) from public.client_progress_report_shares)<>2 then raise exception 'Client missing shared snapshots'; end if;
- if (select count(*) from public.workout_session_reports)<>2 then raise exception 'Client missing completed report'; end if;
+ if (select count(*) from public.workout_session_reports)<>1 then raise exception 'Client-led report missing or private coach report exposed'; end if;
 end $$;
 reset role;
 insert into public.workout_exercises(workout_assignment_id,exercise_name,sets,reps,sort_order,prescription_details) values
