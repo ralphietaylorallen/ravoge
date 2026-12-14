@@ -16,7 +16,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 export type GeneratedWorkoutDraftResult =
   | { ok: true; prescriptionId: string; generationIssue: string; workoutId?: string; reused?: boolean }
-  | { ok: false; status: number; message: string; canUseSavedWorkout?: boolean; intakeReviewRequired?: boolean };
+  | { ok: false; status: number; message: string; canUseSavedWorkout?: boolean; intakeReviewRequired?: boolean; needsInitialIntake?: boolean };
 
 export async function createGeneratedWorkoutDraft({
   clientId,
@@ -71,9 +71,14 @@ export async function createGeneratedWorkoutDraft({
     if (error?.message.startsWith("[")) {
       const { data: readiness } = await supabase.rpc("get_workout_generation_readiness", { target_client_user_id: clientId })
         .abortSignal(AbortSignal.timeout(5000));
-      if ((readiness as WorkoutReadiness | null)?.needsSafetyReview === true) {
+      const status = readiness as WorkoutReadiness | null;
+      if (status?.needsSafetyReview === true) {
         return { ok: false, status: 409, intakeReviewRequired: true,
           message: "Confirm this client’s training restrictions in Intake, then generate the workout." };
+      }
+      if (status?.ready === false && status.reasons?.includes("Complete and save the Client intake and goals first.")) {
+        return { ok: false, status: 409, canUseSavedWorkout: true, needsInitialIntake: true,
+          message: "Save this client’s intake to generate a personalized workout." };
       }
     }
     return { ok: false, status: 409,

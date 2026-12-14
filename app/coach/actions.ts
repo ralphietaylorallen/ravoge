@@ -498,9 +498,13 @@ export async function saveClientIntakeAction(
     .abortSignal(AbortSignal.timeout(5000)) : null;
   revalidateClientIntake(clientId);
   revalidatePath("/client/profile");
-  return { status: "success", reviewPending: !reviewed || !!review?.error,
+  if (reviewed && !review?.error) {
+    const query = new URLSearchParams({ client: clientId, notice: "intake-saved" });
+    if (sessionDurationMinutes === 45 || sessionDurationMinutes === 60) query.set("duration", String(sessionDurationMinutes));
+    redirect(`/coach/plan-workouts?${query}`);
+  }
+  return { status: "success", reviewPending: true,
     message: review?.error ? "Intake and training plan saved. The restriction review needs another try."
-      : reviewed ? "Intake and 12-week training plan saved. Restrictions confirmed for workout generation."
       : "Intake and 12-week training plan saved. Confirm training restrictions before generating a workout." };
 }
 

@@ -5,7 +5,7 @@ import ts from "typescript";
 import { validLocalDate } from "../../lib/coach-availability.ts";
 
 const clientId = "fe000000-0000-4000-8000-000000000003";
-function harness({ role = "coach", workoutId, generationFailure, rotationDenied = false }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean }; rotationDenied?: boolean } = {}) {
+function harness({ role = "coach", workoutId, generationFailure, rotationDenied = false }: { role?: string; workoutId?: string; generationFailure?: { status: number; canUseSavedWorkout?: boolean; needsInitialIntake?: boolean }; rotationDenied?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
   let rotation = 0;
   const supabase = { rpc(name: string, args: unknown) {
@@ -71,6 +71,23 @@ test("Plan sends the selected duration and does not substitute an untimed previe
   assert.deepEqual(h.calls.map(call => (call.args[0] as { plannedFor: unknown }).plannedFor), [
     { ...slot, durationMinutes: 45 }, { ...slot, durationMinutes: 60 },
   ]);
+});
+
+test("Generate Workout opens a gym starter draft for clients awaiting their first intake", async () => {
+  for (const durationMinutes of [45, 60]) {
+    const h = harness({ generationFailure: { status: 409, canUseSavedWorkout: true, needsInitialIntake: true } });
+    const body = { date: "2027-01-05", time: "09:30", durationMinutes, regenerate: true };
+    const response = await h.run(body);
+    assert.equal(response.status, 200);
+    const { url } = await response.json();
+    const review = new URL(url, "https://ravoge.com");
+    assert.equal(review.searchParams.get("duration"), String(durationMinutes));
+    assert.equal(review.searchParams.get("edit"), "saved");
+    assert.equal(review.hash, "#workout-editor");
+    assert.deepEqual(h.calls.map(call => call.name), ["generate", "advance_saved_workout_planner_rotation"]);
+    const alternative = await h.run({ ...body, anotherSavedWorkout: true, regenerate: false });
+    assert.match((await alternative.json()).url, new RegExp(`rotation=2&duration=${durationMinutes}#workout-editor$`));
+  }
 });
 
 test("Generate another workout moves to the next saved draft without running AI", async () => {

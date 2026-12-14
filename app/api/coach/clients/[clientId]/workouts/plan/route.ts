@@ -37,7 +37,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
       if (result.generationIssue) query.set("generationIssue", result.generationIssue);
       return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId || result.reused ? 200 : 201);
     }
-    if (durationMinutes || body.regenerate === true || !result.canUseSavedWorkout) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+    if (!result.canUseSavedWorkout || (!result.needsInitialIntake && (durationMinutes || body.regenerate === true))) {
+      return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+    }
   }
   const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
     target_gym_id: membership.organization_id, target_client_id: clientId,
@@ -47,6 +49,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     return reply({ error: "Ravoge couldn’t load the next saved workout. Try again." }, 503);
   }
   const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved", rotation: String(rotation) });
+  if (durationMinutes) query.set("duration", String(durationMinutes));
   if (body.workoutNow === true) query.set("from", "now");
   return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
 }

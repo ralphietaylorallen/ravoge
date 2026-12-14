@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import { saveClientIntakeAction, type IntakeActionState } from "@/app/coach/actions";
 
@@ -92,9 +92,9 @@ function measuredValue(record: Record<string, unknown> | undefined, key: string)
   return typeof value === "number" || typeof value === "string" ? value : undefined;
 }
 
-export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDate, checkin, injurySpots = [], availableDays = 7 }: {
+export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDate, injurySpots = [], availableDays = 7 }: {
   clientId: string; defaults?: IntakeDefaults; baseline?: Record<string, unknown>; inbody?: Record<string, unknown>;
-  inbodyDate?: string; checkin?: ReactNode; injurySpots?: InjurySpot[]; availableDays?: number;
+  inbodyDate?: string; injurySpots?: InjurySpot[]; availableDays?: number;
 }) {
   const demo=useDemo();
   const [step,setStep]=useState(0);
@@ -154,7 +154,7 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
         <p>{phase.objective}. {phase.progression}</p>
       </li>)}</ol>
       <p>{trainingProgram.sessionMinutes} minutes per session · {trainingProgram.weeklySessions.join(" / ")}</p>
-    </details>}{demo&&<p className={styles.notice}>TEST assessment — every step is optional. Jump between steps or skip ahead. Changes stay in this Owner demo.</p>}<nav aria-label="Intake steps" className={styles.intakeSteps}>{steps.map((label,index)=><button aria-current={step===index?"step":undefined} key={label} onClick={()=>go(index)} type="button"><span>{index+1}</span>{label}</button>)}</nav>{step===2&&checkin}<form className={styles.intakeForm} noValidate onSubmit={submit} onChange={demo?event=>demo.captureIntake(new FormData(event.currentTarget)):undefined} ref={formRef}>
+    </details>}{demo&&<p className={styles.notice}>TEST assessment — every step is optional. Jump between steps or skip ahead. Changes stay in this Owner demo.</p>}<nav aria-label="Intake steps" className={styles.intakeSteps}>{steps.map((label,index)=><button aria-current={step===index?"step":undefined} key={label} onClick={()=>go(index)} type="button"><span>{index+1}</span>{label}</button>)}</nav><form className={styles.intakeForm} noValidate onSubmit={submit} onChange={demo?event=>demo.captureIntake(new FormData(event.currentTarget)):undefined} ref={formRef}>
       <div data-step={0} hidden={step!==0}>
         <IntakeGoals initialGoal={defaults.primary_goal} initial={defaults.custom_fields?.intakeContext} birthYear={defaults.birth_year} experience={defaults.experience_level} frequency={defaults.training_frequency_goal} duration={defaults.session_duration_minutes} targetWeightKg={defaults.custom_fields?.bodyCompositionGoals?.weightKg} availableDays={availableDays}/>
         <div className={styles.sectionFields}>
@@ -271,11 +271,8 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
       <button className={styles.action} hidden={step!==6} disabled={pending} type="submit">{pending ? "Saving intake…" : "Save intake"}</button>
       {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
     </form>
-    {!demo && state.status === "success" && <div className={styles.quickActions} aria-label="After intake">
-      {state.reviewPending ? <Link href="#training-restrictions">Review training restrictions</Link> : <>
-        <Link href={`/coach/workout-now?client=${clientId}`}>Workout Now</Link>
-        <Link href={`/coach/plan-workouts?client=${clientId}`}>Plan Workouts</Link>
-      </>}
+    {!demo && state.status === "success" && state.reviewPending && <div className={styles.quickActions} aria-label="After intake">
+      <Link href="#training-restrictions">Review training restrictions</Link>
     </div>}
     </>
   );
