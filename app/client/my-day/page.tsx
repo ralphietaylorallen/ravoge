@@ -32,13 +32,6 @@ export default async function MyDayPage({searchParams}:{searchParams:Promise<{da
       <h1>My Day</h1>
       <p className={ui.muted}>Log how you’re doing and see what’s planned.</p>
     </header>
-    <details className={styles.operationCard} open={Boolean(query.date)}>
-      <summary>Choose another date</summary>
-      <form action="/client/my-day" className={`${styles.form} ${styles.dayDateForm}`}>
-        <label className={styles.field}>Date<input key={date} type="date" name="date" defaultValue={date} max={today} required /></label>
-        <button className={styles.secondaryAction}>Open date</button>
-      </form>
-    </details>
     {invalidDate && <p role="alert">Choose today or an earlier date. Showing today.</p>}
     <section id="sleep" className={styles.operationCard}>
       <h3>Sleep</h3>
@@ -85,6 +78,13 @@ export default async function MyDayPage({searchParams}:{searchParams:Promise<{da
       })}
       <Link className={ui.quietLink} href="/client/workouts">View all workouts</Link>
     </section>
+    <details className={styles.operationCard} open={Boolean(query.date)}>
+      <summary>Choose another date</summary>
+      <form action="/client/my-day" className={`${styles.form} ${styles.dayDateForm}`}>
+        <label className={styles.field}>Date<input key={date} type="date" name="date" defaultValue={date} max={today} required /></label>
+        <button className={styles.secondaryAction}>Open date</button>
+      </form>
+    </details>
     <ClientLogHistory supabase={supabase} organizationId={membership.organization_id} clientId={userId} clientView />
     </div>
   </DashboardShell>;

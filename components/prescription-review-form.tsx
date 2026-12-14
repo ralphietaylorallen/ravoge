@@ -149,24 +149,20 @@ export function PrescriptionReviewForm({
     }}>
       {quality && <input type="hidden" name="quality" value="yes"/>}
       <input type="hidden" name="draftRevision" value={revision}/>
-      <div className={styles.formColumns}>
-        {automaticTitle ? <input type="hidden" name="title" value={title} /> :
-          <div className={styles.field}><label htmlFor="review-title">Workout name</label><input defaultValue={title} id="review-title" maxLength={120} name="title" required /></div>}
-        <div className={styles.field}><label htmlFor="review-date">Assign date</label><input defaultValue={scheduledDate} id="review-date" name="scheduledDate" required type="date" readOnly={!!bookingId || lockedSchedule} /></div>
-        {scheduledTime && <label className={styles.field}>Time<input name="scheduledTime" type="time" defaultValue={scheduledTime} required readOnly={lockedSchedule} /></label>}
+      <div className={styles.reviewQuickActions}>
+        <span>{scheduledDate}{scheduledTime && ` · ${scheduledTime}`} · {scheduledDuration ?? duration} min</span>
+        <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
       </div>
-      {scheduledDuration ? <>
-        <input type="hidden" name="estimatedDurationMinutes" value={scheduledDuration} />
-        <p className={styles.formHint}>Scheduled for {scheduledDuration} minutes · Current estimate {estimatedMinutes} minutes</p>
-      </> : <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>}
-      <div className={styles.field}><label htmlFor="review-instructions">Coach instructions</label><textarea defaultValue={instructions} id="review-instructions" maxLength={4000} name="instructions" rows={3} /></div>
 
-      <ol className={styles.clientExerciseList} aria-label="Workout at a glance">
-        {rows.map(row => {
+      {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
+      <ol className={styles.draftOverview} aria-label="Workout at a glance">
+        {rows.map((row, index) => {
+          const block = programBlockLabel(row.protocol);
           const option = exerciseOptions.find(exercise => exercise.id === row.libraryExerciseId);
           const band = bandTarget(row, option);
           return <li key={row.rowId}>
             <div className={styles.exercisePrescription}>
+              {block && block !== programBlockLabel(rows[index - 1]?.protocol) && <small>{block}</small>}
               <strong>{row.name}</strong>
               <span>{protocolTarget(row.sets, row.reps, row.protocol, false)}{row.load !== null ? ` · ${startingLoadLabel(row.load, row.loadPrescription)}` : band ? ` · ${band}` : ""}</span>
               {row.load === null && row.loadPrescription?.calibrationRequired && <small>Set a starting weight under Customize.</small>}
@@ -174,6 +170,21 @@ export function PrescriptionReviewForm({
           </li>;
         })}
       </ol>
+      <details className={styles.operationCard}>
+        <summary>Schedule and coach notes</summary>
+        <div className={styles.formColumns}>
+          {automaticTitle ? <input type="hidden" name="title" value={title} /> :
+            <div className={styles.field}><label htmlFor="review-title">Workout name</label><input defaultValue={title} id="review-title" maxLength={120} name="title" required /></div>}
+          <div className={styles.field}><label htmlFor="review-date">Assign date</label><input defaultValue={scheduledDate} id="review-date" name="scheduledDate" required type="date" readOnly={!!bookingId || lockedSchedule} /></div>
+          {scheduledTime && <label className={styles.field}>Time<input name="scheduledTime" type="time" defaultValue={scheduledTime} required readOnly={lockedSchedule} /></label>}
+        </div>
+        {scheduledDuration ? <>
+          <input type="hidden" name="estimatedDurationMinutes" value={scheduledDuration} />
+          <p className={styles.formHint}>Scheduled for {scheduledDuration} minutes · Current estimate {estimatedMinutes} minutes</p>
+        </> : <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>}
+        <div className={styles.field}><label htmlFor="review-instructions">Coach instructions</label><textarea defaultValue={instructions} id="review-instructions" maxLength={4000} name="instructions" rows={3} /></div>
+
+      </details>
       <details className={styles.operationCard}>
         <summary>Customize exercises, loads and timing</summary>
       <div className={styles.exerciseHeader}><h3>Edit workout</h3><button className={styles.textAction} onClick={addExercise} type="button">+ Add exercise</button></div>
@@ -236,14 +247,11 @@ export function PrescriptionReviewForm({
       </div>
       </details>
       <div className={styles.reviewFooter}>
-        <p>{demo?"Assigning sends this TEST workout to Client Demo only. No real client is changed.":"Assigning approves your changes and makes this workout visible to the client."}</p>
         {!demo && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-draft" formNoValidate onClick={()=>setIntent("save-draft")}>{pending && intent==="save-draft" ? "Saving draft…" : "Save Draft"}</button>}
-        <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
         {!demo && automaticTitle && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={()=>setIntent("save-and-open")}>
           {pending && intent==="save-and-open" ? "Opening…" : "Assign and open in player"}
         </button>}
       </div>
-      {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
       {loadMessage && <p role="status">{loadMessage}</p>}
     </form>
   );

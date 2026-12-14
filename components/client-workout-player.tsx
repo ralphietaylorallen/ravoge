@@ -80,6 +80,7 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
     {(status === "assigned") && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview ? (pending ? "Opening workout…" : "Workout Now") : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
     {preview && state.message && <p role="status">{state.message}</p>}
     {coach && status === "in_progress" && <div className={styles.actions}><Link href="/coach">Back to Today</Link><CancelActiveWorkout workoutId={workoutId} returnToToday /></div>}
+    {status === "in_progress" && <a className={styles.next} href="#save-training">Finish workout</a>}
     {!preview && !locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
   </header><h3>Exercises</h3>
     {exercises.map((exercise, index) => {
@@ -106,7 +107,7 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
     })}
     {!preview && !locked && recorded !== plannedSets.length && <p>{demo ? "TEST: You can finish now without recording every set." :
       "You can save now. Unrecorded sets do not count toward your score."}</p>}
-    {!preview && !locked && <form action={action} noValidate={!!demo} className={styles.block}><h3>Save workout</h3>
+    {!preview && !locked && <form id="save-training" action={action} noValidate={!!demo} className={styles.block}><h3>Save workout</h3>
       {coach ? <details><summary>Add session details</summary><div className={styles.fields}>
         <label>Session duration (minutes)<input name="duration" type="number" min={1} max={480}/></label>
         <label>Client feedback<textarea name="feedback" maxLength={2000} rows={3}/></label>
