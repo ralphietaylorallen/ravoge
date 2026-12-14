@@ -130,8 +130,13 @@ do $$ declare p uuid; input jsonb; rows jsonb; workout uuid; s record; begin
  perform set_config('request.jwt.claim.sub','bd100000-0000-4000-8000-000000000002',true);
  p:=public.generate_initial_prescription_v0('bd100000-0000-4000-8000-000000000003');
  input:=public.get_pound_generation_input(p);
- -- Completion accepts only blank AI loads; DB alone resolves the learned value.
- select jsonb_agg(v||'{"load":null}'::jsonb) into rows from jsonb_array_elements(rows) v;
+ -- The carry stays in the new workout so the load engine can use its history.
+ -- Change the accessory movement to respect the distinct-lineup requirement.
+ select jsonb_agg(v||jsonb_build_object('load',null,'libraryExerciseId',case
+   when e.slug='dead-bug' then (select id from exercise_library where organization_id is null and slug='incline-push-up')
+   else e.id end) order by position)
+ into rows from jsonb_array_elements(rows) with ordinality q(v,position)
+ join exercise_library e on e.id=(v->>'libraryExerciseId')::uuid;
  perform public.complete_pound_prescription(p,input->>'snapshot',jsonb_build_object('title','Learned carry QA','rationale','Reviewed comparable distance.','durationMinutes',30,'exercises',rows),'{"model":"mock-sql-only"}');
  perform pg_temp.assert_load((select exists(select 1 from jsonb_array_elements(original_recommendation) v join exercise_library l on l.id=(v->>'libraryExerciseId')::uuid
    where l.slug='farmer-carry' and v->>'load'='50' and v->'loadPrescription'->>'basis'='same exercise history') from generated_prescriptions where id=p),'Completed distance must progress one confirmed increment through ordinary RPCs');

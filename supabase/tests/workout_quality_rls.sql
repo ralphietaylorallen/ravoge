@@ -82,7 +82,11 @@ do $$ declare p uuid; input jsonb; proposed jsonb; details jsonb; begin
    'intelligence',jsonb_build_object('method','openai','cacheHit',false,'analysis',jsonb_build_object('objectives',jsonb_build_array('strength'),
      'priorityPatterns',jsonb_build_array('squat','hinge','horizontal_push'),'methods',jsonb_build_array('strength'),'preferredFormats',jsonb_build_array('straight'),'progression','technique_then_reps','intensityCeiling',6)));
  proposed:=jsonb_build_object('title','Mock validated review','rationale','Owner-approved strength structure adapted for isolated SQL verification.',
-   'durationMinutes',40,'exercises',input->'references'->0->'exercises');
+   'durationMinutes',40,'exercises',(input->'references'->0->'exercises') || (
+     select jsonb_build_array(jsonb_build_object('libraryExerciseId',id,'sets',2,'reps',8,'restSeconds',60,'load',null,
+       'notes','Controlled pulls.','reason','Balance the reviewed strength session.',
+       'protocol',pg_temp.protocol('reps','straight','','accessory')))
+     from public.exercise_library where organization_id is null and slug='band-row'));
  begin
    perform public.complete_pound_prescription(p,input->>'snapshot',proposed,jsonb_set(details,'{sourceReviewIds}',jsonb_build_array(gen_random_uuid())));
    raise exception 'Forged or cross-gym source credit accepted';
