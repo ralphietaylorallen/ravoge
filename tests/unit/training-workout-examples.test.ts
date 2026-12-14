@@ -8,8 +8,9 @@ import { matchTrainingWorkoutExamples, trainingWorkoutExamples } from "../../lib
 import { workoutBlockLibrary } from "../../lib/workout-block-library.ts";
 import { projectQualityContext } from "../../lib/workout-generation-quality.ts";
 import { deidentifiedGenerationInput } from "../../lib/workout-generation.ts";
-import { defaultProtocol } from "../../lib/workout-protocol.ts";
+import { defaultProtocol, estimateWorkoutSeconds } from "../../lib/workout-protocol.ts";
 import type { GenerationInput } from "../../lib/workout-generation.ts";
+import { generateIntelligentWorkout } from "../../lib/workout-intelligence.ts";
 
 function migration(filename: string) {
   return readFileSync(new URL(`../../supabase/migrations/${filename}.sql`, import.meta.url), "utf8");
@@ -78,6 +79,44 @@ test("every phase library example uses ten distinct catalog exercises and respec
       decision: { mode: "recover", reason: "Use a lighter session.", effortCeiling: 6 } } }, aliases);
     assert.equal(lighter?.[0]?.cooldown, true);
     assert.equal(lighter?.[0]?.movements.find(row => row.role === "anchor")?.exampleDose.sets, 1);
+
+    const compatible = exercises.filter(exercise => exercise.difficulty !== "advanced");
+    const reference = {
+      id: "gym-reference", title: "Gym reference", revision: 1, goal: "fat_loss", duration: 45, exercises: [],
+      sourceKind: "raw_reference" as const, sourceScope: "gym" as const,
+      segments: [{ key: "strength", exerciseIds: [catalog.get("Box Squat")!.id, catalog.get("Goblet Squat")!.id] }],
+      rawStyle: { exerciseIds: [catalog.get("Box Squat")!.id, catalog.get("Goblet Squat")!.id], formats: [], terms: [], rawProtocolsUnverified: true },
+    };
+    const screened: GenerationInput = {
+      snapshot: "snapshot", intakeId: "test-intake", schemaVersion: 2, goal: "fat_loss", secondaryGoal: null,
+      experience: "intermediate", frequency: 1, duration: 45, equipment: [...new Set(compatible.flatMap(exercise => exercise.equipment))],
+      age: 35, targets: {}, bodyComposition: {}, candidates: compatible, references: [], knowledgeCatalog: [reference], history: [],
+      restrictions: { tags: [], hasInjuries: false, hasPain: false, hasLimitations: false, hasAvoidedExercises: false, coachReviewed: true },
+      generatedExerciseCount: 10, requireGymProgramming: true,
+      intakeContext: { version: 2, age: 35, currentWeightLb: null, recentWorkoutDays: 1, success: "", targetDate: null,
+        outsideActivity: "", outsideFrequency: "", sleepHours: 7, barriers: [], goalTarget: "", noInjuryReport: true },
+    };
+    const unavailableProvider = { responses: { create: async () => { throw new Error("Synthetic model outage"); } } };
+    const earlierDrafts: NonNullable<GenerationInput["recentDrafts"]> = [];
+    for (const duration of [45, 60, 60]) {
+      const draft = await generateIntelligentWorkout({ ...screened, duration, scheduledDurationMinutes: duration,
+        recentDrafts: earlierDrafts, draftVariationSeed: String(earlierDrafts.length),
+        programSession: programSession({ ...plan, sessionMinutes: duration }, "2026-12-07"),
+      }, unavailableProvider as never);
+      assert.equal(draft.method, "deterministic_program_v1");
+      assert.ok(draft.workout);
+      assert.equal(draft.workout.exercises.length, 10);
+      assert.equal(draft.workout.durationMinutes, duration);
+      assert.equal(estimateWorkoutSeconds(draft.workout.exercises), duration * 60);
+      assert.ok(draft.workout.provenanceAudit?.rows.some(row => row.referenceId === reference.id));
+      assert.ok(earlierDrafts.every(prior => JSON.stringify(prior.exercises.map(row => row.libraryExerciseId).sort())
+        !== JSON.stringify(draft.workout!.exercises.map(row => row.libraryExerciseId).sort())));
+      earlierDrafts.unshift({ exercises: draft.workout.exercises });
+    }
+    const unreviewed = await generateIntelligentWorkout({ ...screened, programSession: session,
+      restrictions: { ...screened.restrictions, coachReviewed: false },
+    }, unavailableProvider as never);
+    assert.equal(unreviewed.workout, null);
 
     for (const [bucket, blocks] of Object.entries(workoutBlockLibrary)) {
       assert.equal(blocks.length, 250, bucket);

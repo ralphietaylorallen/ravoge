@@ -7,6 +7,7 @@ import { BLOCKS, FORMATS } from "./workout-protocol.ts";
 import { referenceFallback } from "./reference-fallback.ts";
 import { retrieveExerciseEvidence, reviewedExerciseEvidence } from "./exercise-evidence.ts";
 import { projectProgrammingLibrary } from "./programming-library.ts";
+import { generateProgramDraft } from "./deterministic-program-draft.ts";
 
 export const ANALYSIS_OBJECTIVES = ["strength","hypertrophy","aerobic_endurance","running_economy","general_fitness","fat_loss_support"] as const;
 export const PROGRESSION_FOCUS = ["technique_then_reps","gradual_volume","recovery_first","maintain_consistency"] as const;
@@ -141,13 +142,14 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   if(input.schemaVersion!==2) return {...await generateAssistedWorkout(input,client),intelligence:undefined};
   const sdk=client??(process.env.OPENAI_API_KEY?new OpenAI({maxRetries:0,timeout:input.intakeContext?.version===2?22000:16000}):undefined);
   if(input.intakeContext?.version===2) {
-    if (!sdk) {
+    const reviewed = (sdk || input.programSession) ? reviewedExerciseEvidence(input) : null;
+    if (!sdk && (!input.programSession || !reviewed)) {
       console.warn("[Ravoge generation] OpenAI configuration missing");
       return { workout: null, reason: "not_configured" as const, intelligence: undefined, method: undefined };
     }
     const generationDeadline=Date.now()+35000;
     try {
-      const evidence = reviewedExerciseEvidence(input) ?? await retrieveExerciseEvidence(input, sdk, generationDeadline - 15_000);
+      const evidence = reviewed ?? await retrieveExerciseEvidence(input, sdk, generationDeadline - 15_000);
       input = { ...input, generationDeadline, evidence };
     } catch (error) {
       console.warn("[Ravoge generation] exercise guidance unavailable", {
@@ -174,7 +176,14 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
     return { workout: null, reason: "invalid_output" as const, intelligence, method: undefined, blocker: "This intake has fewer than three compatible exercises in the gym references. Add compatible gym programming or use the coach-built workout editor." };
   }
   const prepared = { ...input, candidates, references, intelligence };
-  const result=await generateAssistedWorkout(prepared,sdk);
+  const programDraft = generateProgramDraft(prepared, coachEditScore(prepared));
+  const result = await generateAssistedWorkout(programDraft
+    ? { ...prepared, generationDeadline: Math.min(prepared.generationDeadline ?? Infinity, Date.now() + 14_000) }
+    : prepared, sdk);
+  if (!result.workout && programDraft) {
+    return { workout: programDraft, model: "ravoge-program-v1", intelligence, evidence: input.evidence,
+      method: "deterministic_program_v1" as const, providerIssue: result.reason, reason: undefined };
+  }
   if(!result.workout && references.length && input.intakeContext?.version!==2 && !input.requireGymProgramming && !input.scheduledDurationMinutes) {
     const fallback=referenceFallback(prepared);
     if(fallback && !repeatsRecentDraft(fallback,prepared)) return {workout:fallback,model:"deterministic-reference-v1",intelligence,method:"deterministic_reference_fallback" as const,providerIssue:result.reason,reason:undefined};
