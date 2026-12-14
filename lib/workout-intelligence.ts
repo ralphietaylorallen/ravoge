@@ -141,8 +141,9 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   }
   if(input.schemaVersion!==2) return {...await generateAssistedWorkout(input,client),intelligence:undefined};
   const sdk=client??(process.env.OPENAI_API_KEY?new OpenAI({maxRetries:0,timeout:input.intakeContext?.version===2?22000:16000}):undefined);
-  if(input.intakeContext?.version===2) {
-    const reviewed = (sdk || input.programSession) ? reviewedExerciseEvidence(input) : null;
+  const structuredIntake = input.intakeContext?.version === 2;
+  const reviewed = input.programSession || (structuredIntake && sdk) ? reviewedExerciseEvidence(input) : null;
+  if (structuredIntake) {
     if (!sdk && (!input.programSession || !reviewed)) {
       console.warn("[Ravoge generation] OpenAI configuration missing");
       return { workout: null, reason: "not_configured" as const, intelligence: undefined, method: undefined };
@@ -158,6 +159,9 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
       });
       return {workout:null,reason:"unavailable" as const,intelligence:undefined,method:undefined,blocker:"Verified guidance for this intake is temporarily unavailable. Try again or use the coach-built workout editor. No workout was assigned."};
     }
+  } else if (reviewed) {
+    // A reviewed program can use the same guidance with a pre-v2 intake.
+    input = { ...input, evidence: reviewed };
   }
   const intelligence=await analyzeTrainingIntent(input,sdk);
   const references=retrieveGymKnowledge(input,intelligence.analysis);

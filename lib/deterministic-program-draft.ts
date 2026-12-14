@@ -24,6 +24,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
   if (!session || !input.intelligence || input.generatedExerciseCount !== PROGRAM_EXERCISE_COUNT
       || input.restrictions.coachReviewed !== true || evidence?.mode !== "reviewed_cache"
       || !evidence.sources.length) return null;
+  const structuredIntake = input.intakeContext?.version === 2;
 
   // Only a directly matched segment can receive gym credit.
   const references = input.references.slice(0, 3);
@@ -78,7 +79,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
     const extras = Array.from({ length: 4 }, (_, index) => pick(index === 0 ? library.blockB.trunk : library.blockB.accessory, accessory)
       ?? pick([], candidate => isProgramAnchor(candidate) && candidate.pattern !== anchor?.pattern));
     const selection = [...warmup, anchor, primer, support, ...extras, finish];
-    if (selection.some(candidate => !candidate)) return null;
+    if (selection.some(candidate => !candidate)) continue;
     const movements = selection as Candidate[];
     const anchorSets = reducedDose || session.phaseKind === "foundation" ? 2 : 3;
     const accessorySets = session.decision?.mode === "recover" ? 1 : 2;
@@ -111,6 +112,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
     const exercises = rows.map((row, index) => {
       const credit = sourceByExercise.get(movements[index].id);
       if (credit) usedReferences.add(credit.referenceKey);
+      if (!structuredIntake) return row;
       return { ...row, provenance: { referenceKey: credit?.referenceKey ?? null, segmentKey: credit?.segmentKey ?? null,
         adaptation: "Adapted to the client’s scheduled session, experience and current training phase.",
         substitutionReason: credit ? "" : row.reason, evidenceIds: [evidence.sources[0].id] } };
@@ -121,14 +123,14 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
         rationale: "Built from the saved 12-week plan, current exercise restrictions and available equipment. The coach reviews dose and starting loads before assignment.",
         durationMinutes: input.scheduledDurationMinutes ?? Math.min(input.duration, Math.max(20, Math.ceil(estimateWorkoutSeconds(rows) / 60))),
         exercises, sourceReferenceKeys: [...usedReferences],
-        coachReview: {
+        ...(structuredIntake ? { coachReview: {
           goalSupport: `${session.objective}. This session emphasizes ${session.emphasis.toLowerCase()}.`,
           weeklyPlan: Array.from({ length: input.frequency }, (_, index) => ({ day: index + 1,
             focus: index + 1 === session.day ? session.emphasis : "Follow the next emphasis in the saved weekly plan." })),
           injuryAdaptations: [], progression: session.instruction,
           regression: "Reduce the workload when the client cannot repeat the prescribed movement with controlled technique.",
           unresolvedQuestions: ["Confirm starting loads and the client’s current readiness before assignment."],
-        },
+        } } : {}),
       }), input);
     } catch (error) {
       if (!(error instanceof QualityValidationError)) throw error;
