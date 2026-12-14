@@ -85,3 +85,29 @@ export function protocolsFromForm(form: FormData, count: number, validate = true
     return validate ? validateProtocol(raw) : raw as WorkoutProtocol;
   });
 }
+
+export function workoutSectionLabel(protocol?: WorkoutProtocol | null): string {
+  if (!protocol) return "Exercises";
+  if (protocol.group === "Core" || protocol.group === "Mobility") return protocol.group;
+  switch (protocol.block) {
+    case "warmup": return "Warm up";
+    case "preparation": return "Preparation";
+    case "strength": return "A · Strength";
+    case "power": return "A · Power";
+    case "accessory": return "B · Accessories";
+    case "conditioning": return "Conditioning";
+    case "cooldown": return "Mobility";
+    default: return "Finisher";
+  }
+}
+
+export function workoutSections<T>(exercises: T[], protocol: (row: T) => WorkoutProtocol | null | undefined) {
+  const sections = new Map<string, T[]>();
+  for (const exercise of exercises) {
+    const label = workoutSectionLabel(protocol(exercise));
+    const rows = sections.get(label);
+    if (rows) rows.push(exercise);
+    else sections.set(label, [exercise]);
+  }
+  return [...sections];
+}

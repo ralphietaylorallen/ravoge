@@ -42,9 +42,32 @@ export async function DashboardShell({
   if (role === "owner" || role === "coach") navigation.splice(1,0,{href:`/${role}/workout-now`,label:"Workout Now"});
   if (role === "owner" || (role === "coach" && groupProgrammingAllowed === true)) navigation.push({ href: `/${role}/group-programming`, label: "Group Class Programming" });
   if (role === "owner") { navigation.splice(2,0,{href:"/owner/announcements",label:"Announcements"}); navigation.push({ href: "/owner/mindbody", label: "Mindbody Integration" }); }
+  if (role === "coach") return <VisualTheme>
+    <main className={workspace.coachShell} data-account-role="coach">
+      <header className={workspace.coachTopBar}>
+        <Link href="/coach" className={workspace.coachBrand}>RAVOGE</Link>
+        <DashboardNavigation items={navigation} role={role} accountActions={<>
+          <div className={workspace.coachIdentity}><ProfilePhoto name={displayName} size="small" url={photo} />
+            <span>{displayName}<small>{gymName}</small></span>
+          </div>
+          <Link href="/access">Switch view</Link>
+          <form action={logoutAction}>
+            <button type="submit">Log out</button>
+          </form>
+        </>} />
+      </header>
+      <div className={workspace.coachFrame}>
+        {!compact && <section className={styles.hero}>
+          <p className={styles.eyebrow}>{gymName}</p>
+          <h1 className={styles.title}>Welcome, {displayName}.</h1>
+        </section>}
+        {children}
+      </div>
+    </main>
+  </VisualTheme>;
   return (
-    <VisualTheme><main className={role === "coach" ? `${styles.shell} ${workspace.coachShell}` : styles.shell} data-account-role={role}>
-      <aside className={role === "coach" ? `${styles.sidebar} ${workspace.coachSidebar}` : styles.sidebar}>
+    <VisualTheme><main className={styles.shell} data-account-role={role}>
+      <aside className={styles.sidebar}>
         <Logo href={dashboardForRole(role)} />
         <DashboardNavigation items={navigation} role={role} />
         <div className={styles.identity}>
@@ -54,7 +77,7 @@ export async function DashboardShell({
           <small>{gymName}</small>
         </div>
       </aside>
-      <div className={role === "coach" ? `${styles.frame} ${workspace.coachFrame}` : styles.frame}>
+      <div className={styles.frame}>
         <header className={styles.header}>
           <div><span className={styles.mobileBrand}><Logo href={dashboardForRole(role)} /></span><small>{testName ?? gymName}</small></div>
           <div className={styles.headerActions}>

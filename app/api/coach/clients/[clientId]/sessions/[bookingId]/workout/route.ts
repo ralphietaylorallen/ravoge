@@ -1,7 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getActiveMembership, getVerifiedUser } from "@/lib/auth";
-import { localDateInTimeZone } from "@/lib/timezone";
 import { createGeneratedWorkoutDraft } from "@/lib/create-workout-draft";
 export const maxDuration=60;
 export const runtime="nodejs";
@@ -24,9 +23,7 @@ export async function POST(request:Request,{params}:{params:Promise<{clientId:st
   if (!booking.data) return reply({error:"Session unavailable."},404);
   const body = await request.json().catch(() => null);
   const replaceDraftId = typeof body?.replaceDraftId === "string" && UUID.test(body.replaceDraftId) ? body.replaceDraftId : undefined;
-  const sessionDate = localDateInTimeZone(booking.data.starts_at, booking.data.timezone);
-  const dayOfSession = !!replaceDraftId && sessionDate === localDateInTimeZone(new Date(), booking.data.timezone);
-  const result=await createGeneratedWorkoutDraft({clientId,bookingId,sessionDate,replaceDraftId,dayOfSession,requireGymProgramming:true,organizationId:membership.organization_id,supabase,userId});
+  const result=await createGeneratedWorkoutDraft({clientId,bookingId,replaceDraftId,organizationId:membership.organization_id,supabase});
   if(!result.ok)return reply({error:result.message,requiresIntakeReview:result.intakeReviewRequired === true, needsBirthYear:result.needsBirthYear === true},result.status);
   revalidatePath(`/coach/clients/${clientId}/sessions/${bookingId}`);
   revalidatePath(`/coach/clients/${clientId}`);

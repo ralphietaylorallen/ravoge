@@ -15,13 +15,16 @@ import ui from "../client-home.module.css";
 
 export default async function ClientProfilePage() {
   const { membership, supabase, userId } = await requireRole("client");
-  const [{ data: profile }, { data: organization }, { data: coaches }, intakeResult, sleep, session, currentWorkout] = await Promise.all([
+  const [{ data: profile }, { data: organization }, { data: coaches }, intakeResult, sleep, legacySession, coachedSession, currentWorkout] = await Promise.all([
     supabase.from("profiles").select("full_name,preferred_name,bio,avatar_path").eq("id", userId).single(),
     supabase.from("organizations").select("name,timezone").eq("id", membership.organization_id).single(),
     supabase.rpc("get_my_assigned_coach"),
     supabase.from("client_intakes").select("primary_goal,completed_at,version").eq("organization_id", membership.organization_id).eq("client_user_id", userId).order("version", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("client_sleep_scores").select("log_date,score").eq("organization_id", membership.organization_id).eq("client_user_id", userId).order("log_date", { ascending: false }).limit(1).maybeSingle(),
-    supabase.from("workout_session_reports").select("workout_assignment_id,workout_date,score_snapshot").eq("organization_id", membership.organization_id).eq("client_user_id", userId).order("completed_at", { ascending: false, nullsFirst: false }).order("workout_date", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("workout_session_reports").select("workout_assignment_id,workout_date,completed_at,score_snapshot").eq("organization_id", membership.organization_id).eq("client_user_id", userId).order("completed_at", { ascending: false, nullsFirst: false }).order("workout_date", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("client_workout_summaries").select("workout_assignment_id,workout_date,completed_at,score")
+      .eq("organization_id", membership.organization_id).eq("client_user_id", userId)
+      .order("completed_at", { ascending: false, nullsFirst: false }).order("workout_date", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("workout_assignments").select("id,title,status,scheduled_date")
       .eq("organization_id", membership.organization_id).eq("client_user_id", userId)
       .in("status", ["assigned", "in_progress"]).order("status", { ascending: false }).order("scheduled_date").limit(1).maybeSingle(),
@@ -33,8 +36,14 @@ export default async function ClientProfilePage() {
   const name = testName ?? (profile?.preferred_name || profile?.full_name || "Client");
   const intake = intakeResult.data;
   const savedDate = intake && localDateInTimeZone(intake.completed_at, organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE);
-  const score = session.data?.score_snapshot as SessionScore | undefined;
-  const sessionScore = score?.status === "scored" && typeof score.value === "number" ? score.value : null;
+  const legacy = legacySession.data;
+  const coached = coachedSession.data;
+  const recent = coached && (!legacy || (coached.completed_at ?? coached.workout_date) >= (legacy.completed_at ?? legacy.workout_date))
+    ? coached : legacy;
+  const legacyScore = legacy?.score_snapshot as SessionScore | undefined;
+  const sessionScore = recent === coached ? coached?.score ?? null
+    : legacyScore?.status === "scored" ? legacyScore.value : null;
+  const scoreError = !recent && !!(legacySession.error || coachedSession.error);
   const intakeCard = <Link className={`${ui.surface} ${ui.intakeLink}`} href="/client/profile/intake" prefetch={false}>
         <span>
           <strong>View intake</strong>
@@ -62,11 +71,11 @@ export default async function ClientProfilePage() {
       <section className={styles.clientScores} aria-labelledby="client-scores-heading">
         <h2 id="client-scores-heading">Your scores</h2>
         <article className={styles.metricCard}>
-          <span>{score && isWorkoutCompletionScore(score.version) ? "Latest workout completion score" : "Latest workout score"}</span>
-          <strong>{session.error ? "Unavailable" : sessionScore !== null ? `${sessionScore}/100` : session.data ? "Score unavailable" : "No score yet"}</strong>
-          {session.data
-            ? <Link className={styles.scoreLink} href={`/client/workouts/${session.data.workout_assignment_id}`}>{clientDayLabel(session.data.workout_date, { year: "numeric" })} workout report</Link>
-            : <small>{session.error ? "Reload to try again." : "Workout reports show your recorded results."}</small>}
+          <span>{coached && recent === coached || legacyScore && isWorkoutCompletionScore(legacyScore.version) ? "Latest workout completion score" : "Latest workout score"}</span>
+          <strong>{scoreError ? "Unavailable" : sessionScore !== null ? `${sessionScore}/100` : recent ? "Score unavailable" : "No score yet"}</strong>
+          {recent
+            ? <Link className={styles.scoreLink} href={`/client/workouts/${recent.workout_assignment_id}`}>{clientDayLabel(recent.workout_date, { year: "numeric" })} workout report</Link>
+            : <small>{scoreError ? "Reload to try again." : "Workout reports show your recorded results."}</small>}
         </article>
         <article className={styles.metricCard}>
           <span>Latest sleep score</span>

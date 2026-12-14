@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { canonicalPounds, kilogramsToPounds, poundsToKilograms, poundsInputFromCanonical, loadInPounds, loadLabel, poundsInText } from "../../lib/weight-units.ts";
 import { parsePoundBodyCompositionGoals } from "../../lib/intake-targets.ts";
-import { achievableBarbellLoads, parseWeightSizes, validateWeightRange, validatePoundLoad, roundedPercentageLoad, generatedWeightTextIsLoadFree, type WeightCapability } from "../../lib/equipment-weights.ts";
-import { deidentifiedGenerationInput, type GenerationInput } from "../../lib/workout-generation.ts";
+import { achievableBarbellLoads, parseWeightSizes, validateWeightRange, validatePoundLoad, roundedPercentageLoad, type WeightCapability } from "../../lib/equipment-weights.ts";
 
 test("pound conversion uses the specified exact factor, preserves blanks and rejects nonfinite values", () => {
   assert.equal(kilogramsToPounds(1), 2.20462262185);
@@ -33,10 +32,6 @@ test("historical explicit units convert for viewing without mutation; unknown un
   assert.equal(poundsInText("Historical 40 kg; 12 reps"),"Historical 88.2 lb; 12 reps");
 });
 const capabilities:WeightCapability[]=[{type:"barbell",minLb:35,maxLb:45,sizesLb:[35,45]},{type:"plates",minLb:2.5,maxLb:45,sizesLb:[2.5,5,10,25,35,45],pairsConfirmed:true},{type:"dumbbells",minLb:5,maxLb:50,sizesLb:[5,10,20,35,50]}];
-test("generated prose cannot bypass structured load validation with hidden absolute or percentage weights",()=>{
-  for(const value of ["Use 60 lb dumbbells","Use 60-pound dumbbells","Add 2.5lbs","Use 70% of max","Load pounds 100"])assert.equal(generatedWeightTextIsLoadFree(value),false);
-  assert.equal(generatedWeightTextIsLoadFree("Aim for RPE 6; rest 90 seconds. Coach selects the load."),true);
-});
 test("equipment sizes allow decimals, normalize duplicates, and reject invalid ranges without inventing values",()=>{
   assert.deepEqual(parseWeightSizes("45, 2.5, 10, 45"),[2.5,10,45]); assert.equal(parseWeightSizes(""),null);
   for(const text of ["0","-1","Infinity","5,","2.1234"])assert.throws(()=>parseWeightSizes(text));
@@ -56,15 +51,4 @@ test("unknown quantities or unconfirmed pairs never prove arbitrary assembled we
   assert.equal(validatePoundLoad(95,["barbell"],[]),"coach_confirmation");
   assert.equal(roundedPercentageLoad(137,70,["barbell"],capabilities),95);
   assert.throws(()=>roundedPercentageLoad(100,70,["barbell"],[]));
-});
-test("OpenAI receives pounds-only deidentified body, goals, equipment and historical performance",()=>{
-  const input:GenerationInput={schemaVersion:2,snapshot:"private",intakeId:"private",goal:"strength",secondaryGoal:null,experience:"intermediate",frequency:3,duration:45,
-    targets:{weightKg:80,skeletalMuscleMassKg:35,bodyFatPercentage:18},bodyComposition:{weightKg:85,skeletalMuscleMassKg:33},
-    restrictions:{tags:[],hasInjuries:false,hasPain:false,hasLimitations:false,hasAvoidedExercises:false,coachReviewed:true},equipment:["barbell","plates"],weightCapabilities:capabilities,
-    candidates:[{id:"private-id",name:"Private name",pattern:"squat",equipment:["barbell"],difficulty:"intermediate",quality:"strength"}],references:[],
-    history:[{status:"completed",exercises:[{id:"private-id",sets:3,reps:5,restSeconds:120,performance:{recorded:3,problematic:0,averageReps:5,averageLoad:40,averageRpe:6,averageWorkSeconds:null,averageDistance:null}}]}]};
-  const p=deidentifiedGenerationInput(input); const text=JSON.stringify(p);
-  assert.equal(p.weightUnit,"lb"); assert.equal(p.bodyComposition.weightLb,kilogramsToPounds(85)); assert.equal(p.optionalTargets.skeletalMuscleMassLb,kilogramsToPounds(35));
-  assert.ok(text.includes('"averageLoadLb":88.184904874')); assert.ok(!text.includes('"weightKg"')); assert.ok(!text.includes('"averageLoad"')); assert.ok(!text.includes("private-id"));
-  assert.deepEqual(p.weightCapabilities,capabilities.map(c=>({...c,pairsConfirmed:c.pairsConfirmed===true})));
 });

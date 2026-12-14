@@ -1,4 +1,5 @@
 import { clientWorkoutTitle } from "@/lib/client-display";
+import { ClientWorkoutSummary, type PublishedWorkoutSummary } from "@/components/client-workout-summary";
 import { SessionReportPage } from "@/components/session-report-page";
 import { loadLabel, poundsInText } from "@/lib/weight-units";
 import Link from "next/link";
@@ -53,7 +54,7 @@ export default async function ClientWorkoutPage({
   const { membership, supabase, userId } = await requireRole("client");
   if (!/^[0-9a-f-]{36}$/i.test(workoutId)) notFound();
 
-  const [{ data: profile }, { data: organization }, { data: workoutRow }] = await Promise.all([
+  const [{ data: profile }, { data: organization }, { data: workoutRow }, { data: summary }] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", userId).single(),
     supabase.from("organizations").select("name,timezone").eq("id", membership.organization_id).single(),
     supabase
@@ -63,7 +64,18 @@ export default async function ClientWorkoutPage({
       .eq("organization_id", membership.organization_id)
       .eq("client_user_id", userId)
       .maybeSingle(),
+    supabase.from("client_workout_summaries").select("*").eq("workout_assignment_id", workoutId)
+      .eq("organization_id", membership.organization_id).eq("client_user_id", userId).maybeSingle(),
   ]);
+  if (summary) {
+    const { data: history } = summary.focus === "Personal training" || !summary.completed_at || !summary.planned_minutes ? { data: [] } : await supabase.from("client_workout_summaries").select("*")
+      .eq("organization_id", membership.organization_id).eq("client_user_id", userId)
+      .eq("focus", summary.focus).eq("planned_minutes", summary.planned_minutes).lt("completed_at", summary.completed_at)
+      .not("weight_lifted_lb", "is", null).order("completed_at", { ascending: false }).limit(3);
+    return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={profile?.full_name ?? "Client"} role="client">
+      <ClientWorkoutSummary summary={summary as PublishedWorkoutSummary} history={(history ?? []) as PublishedWorkoutSummary[]} />
+    </DashboardShell>;
+  }
   if (!workoutRow) notFound();
   if (workoutRow.status === "completed") return <SessionReportPage role="client" workoutId={workoutId}/>;
   const workout = { ...workoutRow, workout_exercises: workoutRow.workout_exercises.map(e => ({ ...e, exercise_library: Array.isArray(e.exercise_library) ? e.exercise_library[0] ?? null : e.exercise_library })) } as ClientWorkout;

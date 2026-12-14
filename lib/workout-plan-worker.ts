@@ -22,7 +22,7 @@ export async function runWorkoutPlanDate(supabase: SupabaseClient, userId: strin
   if (!task) return { more: false };
 
   const result = await createGeneratedWorkoutDraft({
-    clientId: task.clientId, organizationId, userId, supabase, requireGymProgramming: true,
+    clientId: task.clientId, organizationId, supabase,
     plannedFor: { date: task.date, time: task.time, durationMinutes: task.durationMinutes },
   });
   // A disconnected request can leave an active planned draft lease. Release this

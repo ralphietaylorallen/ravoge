@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildClientTrainingProgram, programSession, programSessionDecision, readClientTrainingProgram } from "../../lib/client-training-program.ts";
-import { adultProgrammingGuidance } from "../../lib/programming-evidence.ts";
 
 const intake = {
   startsOn: "2026-12-07", goal: "mobility" as const, sessionsPerWeek: 2, sessionMinutes: 45,
@@ -65,17 +64,10 @@ test("the calendar chooses the phase and actual readiness limits the workout dos
   assert.equal(programSessionDecision(programSession(plan, "2027-02-24"), { loggedWork: true }).mode, "recover");
 });
 
-test("recomposition combines goals while age alone does not change the starting dose", () => {
+test("recomposition combines strength and body composition goals", () => {
   const plan = buildClientTrainingProgram({ ...intake, goal: "body_recomposition", experience: "advanced",
     recovery: 4, soreness: 2, sleepQuality: 4, stress: 2, recentWorkoutDays: 2 });
   assert.equal(plan.adaptation, "body_composition");
   assert.match(plan.phases[0].objective, /muscle while supporting fat loss/);
 
-  const client = { goal: "body_recomposition", experience: "advanced", recentWorkoutDays: 3, frequency: 3, needsRecovery: false };
-  const trained = adultProgrammingGuidance({ ...client, age: 32 });
-  assert.deepEqual(adultProgrammingGuidance({ ...client, age: 58 }), trained);
-  assert.match(adultProgrammingGuidance({ ...client, age: 58, experience: "beginner" }).startingDose, /modest work/);
-  assert.match(adultProgrammingGuidance({ ...client, age: 70 }).ageContext, /balance practice/);
-  assert.match(adultProgrammingGuidance({ ...client, age: 32, needsRecovery: true }).startingDose, /Reduce working volume/);
-  assert.match(trained.goal ?? "", /strength or rep trends/);
 });

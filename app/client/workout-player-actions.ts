@@ -26,7 +26,7 @@ export async function playerSessionAction(role: "client" | "coach" | "owner", wo
     : intent === "start" ? "Workout could not be started. Refresh and try again."
       : "Workout could not be saved. Reopen the workout and try again." };
   refresh(workoutId);
-  return { status: "success", message: coachFinish ? "Workout saved to the client’s profile." : intent === "finish"
+  return { status: "success", message: coachFinish ? "Workout saved to coach history." : intent === "finish"
     ? "Workout saved."
     : "Workout started." };
 }
@@ -39,11 +39,16 @@ export async function playerSetAction(role: "client" | "coach" | "owner", workou
   const { error } = await supabase.rpc("record_quality_workout_set", { target_workout_id: workoutId, target_set_id: setId, result, performance: {
     reps: value("reps"), load: value("load"), loadUnit: "lb", seconds: value("seconds"), distance: value("distance"),
     ...(role === "client" ? { rpe: value("rpe") } : {}),
+    ...(role === "coach" && form.get("coachEditRequest") ? {
+      coachEditRequest: String(form.get("coachEditRequest")), expectedRecordedAt: form.get("expectedRecordedAt") || null,
+    } : {}),
     pain: form.get("pain") === "yes", notes: String(form.get("notes") ?? "").trim(), substitutionId: skipped ? null : String(form.get("substitutionId") ?? "") || null,
   } });
-  if (error) return { status: "error", message: "Set not saved. Check actual values, approved substitution and that the workout is still open." };
+  if (error) return { status: "error", message: error.code === "P4201"
+    ? "This set changed on another screen. Reload before editing it again."
+    : "Set couldn’t be saved. Check the values and try again." };
   refresh(workoutId);
-  return { status: "success", message: "Set recorded. Targets were not changed." };
+  return { status: "success", message: "Set recorded." };
 }
 
 type AddSetState = ExecutionState & { addedSetId?: string };

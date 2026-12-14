@@ -1,9 +1,5 @@
 export type WeightCapability = { type: string; minLb: number | null; maxLb: number | null; sizesLb: number[] | null; pairsConfirmed?: boolean };
-// Generated rows cannot smuggle an unverified absolute/percentage prescription
-// into prose while the structured load remains null. Coach-entered notes remain editable.
-export function generatedWeightTextIsLoadFree(...values: string[]) {
-  return values.every(value => !/(?:\d+(?:\.\d+)?[\s-]*(?:lb\b|lbs\b|pounds?\b|%)|\b(?:lbs?|pounds?)\s*\d)/i.test(value));
-}
+
 export function parseWeightSizes(raw: string): number[] | null {
   if (!raw.trim()) return null;
   const parts = raw.split(/[,;\n]+/).map(s => s.trim());

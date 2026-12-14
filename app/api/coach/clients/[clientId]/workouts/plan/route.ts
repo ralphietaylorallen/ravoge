@@ -32,29 +32,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   if (replaceDraftId !== undefined && (typeof replaceDraftId !== "string" || !/^[0-9a-f-]{36}$/i.test(replaceDraftId))) {
     return reply({ error: "Reopen the draft before generating another workout." }, 400);
   }
-  if (body.anotherSavedWorkout !== true) {
-    const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id,
-      plannedFor: { date: body.date, time: body.time, ...(durationMinutes ? { durationMinutes } : {}) },
-      ...(replaceDraftId ? { replaceDraftId } : {}), supabase, userId });
-    if (result.ok) {
-      const base = `/coach/clients/${clientId}`;
-      const query = new URLSearchParams({ mode: "plan" });
-      if (result.generationIssue) query.set("generationIssue", result.generationIssue);
-      return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId || result.reused ? 200 : 201);
-    }
-    if (!result.canUseSavedWorkout || (!result.needsInitialIntake && (durationMinutes || replaceDraftId))) {
-      return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true, needsBirthYear: result.needsBirthYear === true }, result.status);
-    }
+  const result = await createGeneratedWorkoutDraft({ clientId, organizationId: membership.organization_id,
+    plannedFor: { date: body.date, time: body.time, ...(durationMinutes ? { durationMinutes } : {}) },
+    ...(replaceDraftId ? { replaceDraftId } : {}), supabase });
+  if (!result.ok) {
+    return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true,
+      needsBirthYear: result.needsBirthYear === true }, result.status);
   }
-  const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {
-    target_gym_id: membership.organization_id, target_client_id: clientId,
-  }).abortSignal(AbortSignal.timeout(5000));
-  if (error?.code === "42501") return reply({ error: "Choose a client assigned to you." }, 403);
-  if (error || typeof rotation !== "number" || !Number.isSafeInteger(rotation) || rotation < 1) {
-    return reply({ error: "Ravoge couldn’t load the next saved workout. Try again." }, 503);
-  }
-  const query = new URLSearchParams({ client: clientId, date: body.date, time: body.time, edit: "saved", rotation: String(rotation) });
-  if (durationMinutes) query.set("duration", String(durationMinutes));
-  if (body.workoutNow === true) query.set("from", "now");
-  return reply({ url: `/coach/plan-workouts?${query}#workout-editor` });
+  const base = `/coach/clients/${clientId}`;
+  return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}`
+    : `${base}/prescriptions/${result.prescriptionId}?mode=plan` }, result.workoutId || result.reused ? 200 : 201);
 }
