@@ -16,6 +16,7 @@ export async function SessionReportPage({role,workoutId,clientId}:{role:"client"
  try{data=await loadSessionReport(supabase,membership.organization_id,target,workoutId);}catch(e){issue=e instanceof Error?e.message:"Report unavailable. Your workout results are saved.";}
  if(!data&&!issue)notFound();
  const coached = role === "coach" && data?.source.workout.coach_led === true;
+ const score = data?.score.status === "scored" && data.score.components.completion.recordedSets > 0 ? data.score.value : null;
  const { data: publication } = coached
    ? await supabase.from("client_workout_summaries").select("workout_assignment_id").eq("workout_assignment_id",workoutId).maybeSingle()
    : { data: null };
@@ -25,7 +26,7 @@ export async function SessionReportPage({role,workoutId,clientId}:{role:"client"
     <h1>Workout complete</h1>
     <p className={workspace.muted}>{data.source.clientName} · {data.source.workout.title}</p>
     <div className={workspace.scoreBox}><p>Workout score</p>
-      <strong>{data.score.status === "scored" ? data.score.value ?? "Pending" : "Pending"}{data.score.status === "scored" && data.score.value !== null && <small> / 100</small>}</strong>
+      <strong>{score ?? "Pending"}{score !== null && <small> / 100</small>}</strong>
     </div>
     <p className={workspace.muted}>Workout details saved to coach history.</p>
     <SendWorkoutScore workoutId={workoutId} published={!!publication} />

@@ -109,7 +109,7 @@ begin
  end loop;
 end $$;
 select set_config('request.jwt.claim.sub','bb100000-0000-4000-8000-000000000003',true);
-select pg_temp.assert_true((select count(*)=1 and min(weight_lifted_lb)=880 and min(sets_logged)=3 and min(duration_minutes)=42 from public.client_workout_summaries),'Published summary was missing or duplicated');
+select pg_temp.assert_true((select count(*)=1 and min(weight_lifted_lb)=880 and min(sets_logged)=3 and min(duration_minutes)=42 and min(score) between 0 and 100 from public.client_workout_summaries),'Published summary was missing or duplicated');
 select pg_temp.assert_true((select count(*)=0 from public.workout_session_reports),'Coach report leaked to client');
 select pg_temp.assert_true((select count(*)=0 from public.workout_assignments),'Coach assignment leaked to client');
 select pg_temp.assert_true(not exists(select 1 from jsonb_array_elements(

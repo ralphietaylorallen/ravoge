@@ -106,6 +106,7 @@ begin
   from jsonb_array_elements(r.source_snapshot->'exercises') e
   cross join lateral jsonb_array_elements(e->'workout_sets') s;
   if r.score_snapshot->>'status'='scored' and jsonb_typeof(r.score_snapshot->'value')='number'
+    and coalesce((r.score_snapshot->'components'->'completion'->>'recordedSets')::integer,0)>0
     then score_value := (r.score_snapshot->>'value')::numeric; end if;
   select p.generation_context->>'workoutFocus' into focus_label
   from public.generated_prescriptions p where p.id=w.source_prescription_id;

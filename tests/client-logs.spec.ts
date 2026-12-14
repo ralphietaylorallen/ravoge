@@ -58,20 +58,40 @@ test("Client logs actual recovery and daily activity without changing completed 
  const cc=await browser.newContext(),cp=await cc.newPage();await login(cp,coach);await cp.goto(`/coach/clients/${client.id}?tab=progress`);await expect(cp.getByRole("region",{name:"Daily and recovery history"}).getByText("Walk · 25 min · 1 mi · Effort: Not logged",{exact:true})).toBeVisible();await expect(cp.getByText("Sauna · 15 min · Linked to completed workout",{exact:true})).toBeVisible();
  const oc=await browser.newContext(),op=await oc.newPage();await login(op,owner);await op.goto(`/owner/clients/${client.id}?tab=progress`);await expect(op.getByRole("region",{name:"Daily and recovery history"}).getByText("Calories: 2300 · Protein: 125 g",{exact:true})).toBeVisible();
 
- // Complete through the ordinary Coach interface, then open the same durable report as Client and Owner.
+ // Coach completion archives details. The client receives only the published summary.
  const newWorkout=process.env.BETA_QA_REPORT_WORKOUT!;
  await cp.goto(`/coach/clients/${client.id}/workouts/${newWorkout}`);
- await cp.getByLabel("Set 1 result",{exact:true}).selectOption("complete");await cp.getByRole("button",{name:"Save set",exact:true}).click();await expect(cp.getByRole("status").filter({hasText:"Saved progress · 1 planned set recorded."})).toBeVisible();
+ await cp.getByRole("button",{name:"Start workout",exact:true}).click();
+ await cp.getByRole("button",{name:"Complete",exact:true}).click();
+ await expect(cp.getByText("✓ Complete",{exact:true})).toBeVisible();
  await cp.getByText("Add session details",{exact:true}).click();
- await cp.getByLabel("Coach notes",{exact:true}).fill("Actual Coach recap for this report.");await cp.getByLabel("Session duration (minutes)",{exact:true}).fill("35");await cp.getByRole("button",{name:"Save Workout & Score",exact:true}).click();
- await expect(cp.getByRole("heading",{name:"Session complete",exact:true})).toBeVisible();await expect(cp.getByText("Actual Coach recap for this report.",{exact:true})).toBeVisible();
- await page.goto("/client/profile");await page.locator("#workout-history").getByRole("link",{name:/Report completion QA session/}).click();await expect(page.getByRole("heading",{name:"Session complete",exact:true})).toBeVisible();await page.reload();
- for(const width of [390,820,1180,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
- await expect(page.getByRole("heading",{name:"Session recorded",exact:true})).toBeVisible();await expect(page.getByRole("region",{name:"Workout completion score",exact:true}).getByText("96",{exact:true})).toBeVisible();await page.getByRole("link",{name:"Book next session",exact:true}).click();await expect(page).toHaveURL(/\/client\/book/);await expect(page.getByRole("heading",{name:"Train with your Coach",exact:true})).toBeVisible();
+ await cp.getByLabel("Coach notes",{exact:true}).fill("Actual Coach recap for this report.");
+ await cp.getByLabel("Session duration (minutes)",{exact:true}).fill("35");
+ await cp.getByRole("button",{name:"Complete workout",exact:true}).click();
+ await expect(cp.getByRole("heading",{name:"Workout complete",exact:true})).toBeVisible();
+ await cp.getByText("View recorded workout",{exact:true}).click();
+ await expect(cp.getByText("Actual Coach recap for this report.",{exact:true})).toBeVisible();
+
+ expect((await api.from("client_workout_summaries").select("workout_assignment_id").eq("workout_assignment_id",newWorkout)).data).toEqual([]);
+ await cp.getByRole("button",{name:"Send score",exact:true}).click();
+ await expect(cp.getByText("Score sent to the client’s profile.",{exact:true})).toBeVisible();
+ await page.goto("/client/profile");
+ await page.locator("#workout-history").getByRole("link",{name:/Personal training/}).click();
+ await expect(page.getByRole("heading",{name:"Workout complete",exact:true})).toBeVisible();
+ await page.reload();
+ for(const width of [390,820,1180,1440]){
+   await page.setViewportSize({width,height:900});
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await expect(page.getByText(/96 \/ 100/)).toBeVisible();
+ await expect(page.getByText("Actual Coach recap for this report.",{exact:true})).toHaveCount(0);
+ await page.goto("/client/book");
+ await expect(page.getByRole("heading",{name:"Train with your Coach",exact:true})).toBeVisible();
  await cp.goto(`/coach/clients/${client.id}/progress`);await expect(cp.getByRole("heading",{name:"6-week progress",exact:true})).toBeVisible();await cp.getByLabel("Summary",{exact:true}).fill("Reviewed actual outcomes.");await cp.getByLabel("Next priorities",{exact:true}).fill("Continue Coach review.");await cp.getByRole("button",{name:"Share with Client",exact:true}).click();await expect(cp.getByText(/Progress report shared with this Client/)).toBeVisible();
  await page.goto("/client/progress");await page.getByRole("link",{name:/Revision 1/}).click();await expect(page.getByText("Reviewed actual outcomes.",{exact:true})).toBeVisible();
  await op.goto(`/owner/clients/${client.id}/workouts/${newWorkout}`);await expect(op.getByRole("heading",{name:"Session complete",exact:true})).toBeVisible();await expect(op.getByText("Actual Coach recap for this report.",{exact:true})).toBeVisible();
- expect((await api.from("workout_session_reports").select("workout_assignment_id").eq("workout_assignment_id",newWorkout)).data?.length).toBe(1);
+ expect((await api.from("workout_session_reports").select("workout_assignment_id").eq("workout_assignment_id",newWorkout)).data).toEqual([]);
+ expect((await api.from("client_workout_summaries").select("workout_assignment_id").eq("workout_assignment_id",newWorkout)).data?.length).toBe(1);
  await page.goto(`/client/workouts/${workoutId}`);await page.getByText("Log sauna",{exact:true}).click();const separate=page.getByRole("form",{name:"Add Sauna",exact:true});await separate.getByLabel("Actual recovery time").fill("13:00");await separate.getByLabel("Actual minutes completed").fill("5");await separate.getByRole("button",{name:"Save recovery",exact:true}).click();await expect(page.getByText(`Sauna · 5 min · ${date} · Edit`,{exact:true})).toBeVisible();await page.getByText(`Sauna · 5 min · ${date} · Edit`,{exact:true}).click();page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"Delete recovery",exact:true}).click();await expect(page.getByText(`Sauna · 5 min · ${date} · Edit`,{exact:true})).toHaveCount(0);
  const counts=await Promise.all([api.from("client_daily_totals").select("*").eq("log_date",date),api.from("client_activity_entries").select("*"),api.from("client_recovery_entries").select("*").is("deleted_at",null)]);expect(counts.map(r=>r.data?.length)).toEqual([1,1,2]);
  const after=await api.from("workout_assignments").select("*,workout_exercises(*,workout_sets(*))").eq("id",workoutId).single();expect(after.data).toEqual(before.data);
