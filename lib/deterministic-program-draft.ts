@@ -46,6 +46,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
     workout.exercises.flatMap(exercise => exercise.id && exercise.performance && exercise.performance.recorded > exercise.performance.problematic ? [exercise.id] : [])));
   const recovery = library.finisher.recoveryOnly;
   const reducedDose = session.decision?.mode === "recover" || session.decision?.mode === "hold";
+  const longerRecovery = session.decision?.mode === "recover" && input.scheduledDurationMinutes === 60;
   const aerobic = session.emphasis === "Mobility and aerobic recovery";
   const effort = Math.min(6, input.intelligence.analysis.intensityCeiling, session.decision?.effortCeiling ?? 6);
   const variation = workoutVariation(input);
@@ -69,7 +70,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
       return candidate;
     }
     const finish = pick(library.finisher.options, candidate => candidate.measurement === "time"
-      && (prep(candidate) || candidate.pattern === "conditioning"));
+      && (candidate.pattern === "conditioning" || (!longerRecovery && prep(candidate))));
     const anchor = pick(library.blockA.anchor, candidate => isProgramAnchor(candidate) || (aerobic && candidate.pattern === "conditioning"), true);
     const primer = pick(library.blockA.lowFatigueMobility, isMobilityExercise);
     const warmup = [pick(library.warmupMobility, prep), pick(library.warmupMobility, prep)];
@@ -101,10 +102,10 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
       const restSeconds = warm ? 20 : last || usePair && index === 2 ? 0 : index === 2 || index === 3 && usePair ? 110 : 70;
       return { exerciseKey: aliases.get(candidate.id)!, protocol, sets,
         reps: measurement === "reps" ? Math.min(index === 2 ? anchorReps : index === 3 ? 6 : 10, candidate.repMax ?? 20) : 1,
-        restSeconds, notes: warm ? "Use easy, controlled practice with pauses as needed." : "Confirm technique and an appropriate load during review.",
+        restSeconds, notes: warm || last ? "Keep the pace easy and pause as needed." : "Confirm technique and an appropriate load during review.",
         reason: warm ? "Prepare for the movement demands of this session." : last ? "Close the session with a manageable effort." : "Supports the emphasis and current training phase." };
     });
-    if (!fitProgramTime(rows, input.scheduledDurationMinutes)) continue;
+    if (!fitProgramTime(rows, input.scheduledDurationMinutes, longerRecovery)) continue;
 
     const usedReferences = new Set<string>();
     const exercises = rows.map((row, index) => {
@@ -136,7 +137,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
   return null;
 }
 
-function fitProgramTime(rows: DraftRow[], duration?: number) {
+function fitProgramTime(rows: DraftRow[], duration: number | undefined, longerRecovery: boolean) {
   if (!duration) return true;
   // Keep the prescribed sets fixed. Allocate remaining appointment time to
   // recovery and setup, followed by low-effort finish time where appropriate.
@@ -148,7 +149,8 @@ function fitProgramTime(rows: DraftRow[], duration?: number) {
   remaining = duration * 60 - estimateWorkoutSeconds(rows);
   const finish = rows.at(-1)!.protocol;
   const work = (finish.workSeconds ?? 0) + remaining;
-  if (finish.measurement !== "time" || work < 60 || work > 720) return false;
+  const maximumWork = longerRecovery ? 1200 : 720;
+  if (finish.measurement !== "time" || work < 60 || work > maximumWork) return false;
   finish.workSeconds = work;
   return true;
 }

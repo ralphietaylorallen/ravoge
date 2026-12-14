@@ -98,16 +98,21 @@ test("every phase library example uses ten distinct catalog exercises and respec
     };
     const unavailableProvider = { responses: { create: async () => { throw new Error("Synthetic model outage"); } } };
     const earlierDrafts: NonNullable<GenerationInput["recentDrafts"]> = [];
-    for (const duration of [45, 60, 60]) {
+    for (const [duration, recovery] of [[45, false], [60, false], [60, false], [60, true]] as const) {
+      const scheduled = programSession({ ...plan, sessionMinutes: duration }, "2026-12-07");
       const draft = await generateIntelligentWorkout({ ...screened, duration, scheduledDurationMinutes: duration,
         recentDrafts: earlierDrafts, draftVariationSeed: String(earlierDrafts.length),
-        programSession: programSession({ ...plan, sessionMinutes: duration }, "2026-12-07"),
+        programSession: recovery ? { ...scheduled, decision: { mode: "recover", reason: "Logged recovery is low.", effortCeiling: 6 } } : scheduled,
       }, unavailableProvider as never);
       assert.equal(draft.method, "deterministic_program_v1");
       assert.ok(draft.workout);
       assert.equal(draft.workout.exercises.length, 10);
       assert.equal(draft.workout.durationMinutes, duration);
       assert.equal(estimateWorkoutSeconds(draft.workout.exercises), duration * 60);
+      if (recovery) {
+        assert.equal(draft.workout.exercises.at(-1)?.protocol?.block, "cooldown");
+        assert.ok(draft.workout.exercises.filter(row => row.protocol?.block === "accessory").every(row => row.sets === 1));
+      }
       assert.ok(draft.workout.provenanceAudit?.rows.some(row => row.referenceId === reference.id));
       assert.ok(earlierDrafts.every(prior => JSON.stringify(prior.exercises.map(row => row.libraryExerciseId).sort())
         !== JSON.stringify(draft.workout!.exercises.map(row => row.libraryExerciseId).sort())));
