@@ -178,7 +178,7 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   const prepared = { ...input, candidates, references, intelligence };
   const programDraft = generateProgramDraft(prepared, coachEditScore(prepared));
   const result = await generateAssistedWorkout(programDraft
-    ? { ...prepared, generationDeadline: Math.min(prepared.generationDeadline ?? Infinity, Date.now() + 14_000) }
+    ? { ...prepared, programDraftGuide: programDraft.exercises, generationDeadline: Math.min(prepared.generationDeadline ?? Infinity, Date.now() + 14_000) }
     : prepared, sdk);
   if (!result.workout && programDraft) {
     return { workout: programDraft, model: "ravoge-program-v1", intelligence, evidence: input.evidence,

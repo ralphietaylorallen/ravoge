@@ -9,6 +9,10 @@ const input: GenerationInput = {
   equipment: ["dumbbell", "bodyweight"],
   candidates: ["squat", "hinge", "horizontal_pull"].map((pattern, index) => ({ id: `private-exercise-${index}`, name: "PERSONAL NAME private@example.test", pattern, equipment: ["dumbbell"], difficulty: "beginner", quality: "strength" })),
   references: [{ id: "private-review-id", title: "PERSONAL NAME private@example.test", revision: 2, goal: "strength", duration: 40, exercises: [{ libraryExerciseId: "private-exercise-0", sets: 3, reps: 8, restSeconds: 90 }] }],
+  dailyContext: { daysUntilSession: 2, sleep: [{ daysAgo: 0, score: 60 }],
+    nutrition: [{ daysAgo: 1, calories: 1900, proteinGrams: 115 }],
+    activity: [{ daysAgo: 0, type: "run", minutes: 30, effort: 7 }],
+    recovery: [{ daysAgo: 1, type: "sauna", minutes: 15 }] },
   history: [{ status: "completed", exercises: [{ id: "private-exercise-1", sets: 3, reps: 8, restSeconds: 90, load: 20 }] }],
 };
 const output = () => ({ title: "Strength foundation", rationale: "Adapted to strength goals, reviewed restrictions and available dumbbells.", durationMinutes: 40,
@@ -24,6 +28,7 @@ test("generation projection includes training context but excludes all identitie
   assert.equal(projected.priorWorkouts.length, 1);
   assert.equal(projected.restrictions.hasPain, true);
   assert.equal(projected.requestedDurationMinutes, 45);
+  assert.deepEqual(projected.dailyTrainingHistory, input.dailyContext);
 });
 
 test("strict workout validation permits only unique approved compatible exercise aliases and conservative programming", () => {
@@ -47,6 +52,8 @@ test("OpenAI request is stateless, server-only, tool-free and strict; one safe r
     assert.equal(request.store, false); assert.deepEqual(request.tools, []);
     assert.equal((request.text as { format: { strict: boolean } }).format.strict, true);
     assert.ok(!JSON.stringify(request).includes("private@example.test"));
+    assert.match(JSON.stringify(request), /dailyTrainingHistory/);
+    assert.match(JSON.stringify(request), /proteinGrams/);
     assert.ok(!("previous_response_id" in request));
     return { status: "completed", output_text: calls === 1 ? "not json" : JSON.stringify(output()) };
   } } };
