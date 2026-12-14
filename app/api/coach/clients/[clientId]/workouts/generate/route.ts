@@ -37,10 +37,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   const workoutId = body?.workoutId;
   if (body?.regenerate === true && membership.role === "coach" && !bookingId && !workoutId) {
     const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id, supabase, userId });
-    if (!result.ok) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+    if (!result.ok) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true, needsBirthYear: result.needsBirthYear === true }, result.status);
     return reply({ url: `/coach/clients/${clientId}/prescriptions/${result.prescriptionId}` }, 201);
   }
   const quickGeneration = body?.workoutNow === true && membership.role === "coach" && !bookingId && !workoutId;
+  const requestId = body?.requestId;
+  if (requestId != null && (!quickGeneration || typeof requestId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))) {
+    return reply({ error: "Refresh Workout Now and try again." }, 400);
+  }
   if (body?.skipReadiness === true && !quickGeneration) return reply({ error: "Open Workout Now to skip the daily check-in." }, 400);
   if ((bookingId !== undefined && (typeof bookingId !== "string" || !UUID.test(bookingId))) ||
       (workoutId !== undefined && (typeof workoutId !== "string" || !UUID.test(workoutId))) ||
@@ -100,7 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
   if (workoutId) return reply({ url: `/coach/clients/${clientId}/workouts/${workoutId}` }, 200);
   if (bookingId) {
     const result = await createGeneratedWorkoutDraft({ clientId, bookingId, sessionDate, dayOfSession: true, requireGymProgramming: true, organizationId: membership.organization_id, supabase, userId });
-    if (!result.ok) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+    if (!result.ok) return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true, needsBirthYear: result.needsBirthYear === true }, result.status);
     const base = `/coach/clients/${clientId}`;
     if (result.workoutId) return reply({ url: `${base}/workouts/${result.workoutId}` }, 200);
     const issue = result.generationIssue ? `?generationIssue=${encodeURIComponent(result.generationIssue)}` : "";
@@ -129,9 +134,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     const existingWorkout = selectTodayWorkout(existingWorkouts ?? [], now, timezone);
     if (existingWorkout) return reply({ url: `/${membership.role}/clients/${clientId}/workouts/${existingWorkout.id}` }, 200);
   }
-  const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: membership.role === "coach", organizationId: membership.organization_id, supabase, userId });
-  if (!result.ok) return quickGeneration && result.canUseSavedWorkout ? openSavedWorkout() : reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+  const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: membership.role === "coach", requestId, organizationId: membership.organization_id, supabase, userId });
+  if (!result.ok) return quickGeneration && result.canUseSavedWorkout ? openSavedWorkout() : reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true, needsBirthYear: result.needsBirthYear === true }, result.status);
 
+  if (result.workoutId) return reply({ url: `/coach/clients/${clientId}/workouts/${result.workoutId}?mode=now` });
   const suffix = result.generationIssue
     ? `?generationIssue=${encodeURIComponent(result.generationIssue)}`
     : "";

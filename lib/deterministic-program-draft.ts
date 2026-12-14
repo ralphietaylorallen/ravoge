@@ -4,6 +4,7 @@ import { PROGRAM_EXERCISE_COUNT } from "./client-training-program.ts";
 import { isMobilityExercise, isProgramAnchor, projectProgrammingLibrary } from "./programming-library.ts";
 import { QualityValidationError, validateQualityWorkout } from "./workout-generation-quality.ts";
 import { defaultProtocol, estimateWorkoutSeconds, type WorkoutProtocol } from "./workout-protocol.ts";
+import { workoutTargetMinutes } from "./workout-engine-policy.ts";
 import { workoutVariation } from "./workout-variation.ts";
 
 type Candidate = GenerationInput["candidates"][number];
@@ -47,7 +48,8 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
     workout.exercises.flatMap(exercise => exercise.id && exercise.performance && exercise.performance.recorded > exercise.performance.problematic ? [exercise.id] : [])));
   const recovery = library.finisher.recoveryOnly;
   const reducedDose = session.decision?.mode === "recover" || session.decision?.mode === "hold";
-  const longerRecovery = session.decision?.mode === "recover" && input.scheduledDurationMinutes === 60;
+  const targetMinutes = workoutTargetMinutes(input);
+  const longerRecovery = session.decision?.mode === "recover" && targetMinutes === 60;
   const aerobic = session.emphasis === "Mobility and aerobic recovery";
   const effort = Math.min(6, input.intelligence.analysis.intensityCeiling, session.decision?.effortCeiling ?? 6);
   const variation = workoutVariation(input);
@@ -106,7 +108,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
         restSeconds, notes: warm || last ? "Use an easy conversational pace. Slow down if you can’t speak in full sentences." : "Use controlled technique at the prescribed effort.",
         reason: warm ? "Prepare for the movement demands of this session." : last ? "Close the session with a manageable effort." : "Supports the emphasis and current training phase." };
     });
-    if (!fitProgramTime(rows, input.scheduledDurationMinutes, longerRecovery)) continue;
+    if (!fitProgramTime(rows, targetMinutes, longerRecovery)) continue;
 
     const usedReferences = new Set<string>();
     const exercises = rows.map((row, index) => {
@@ -121,7 +123,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
       return validateQualityWorkout(JSON.stringify({
         title: `${session.phaseName} · ${session.emphasis}`,
         rationale: "Built from the saved 12-week plan, current exercise restrictions and available equipment. The coach reviews dose and starting loads before assignment.",
-        durationMinutes: input.scheduledDurationMinutes ?? Math.min(input.duration, Math.max(20, Math.ceil(estimateWorkoutSeconds(rows) / 60))),
+        durationMinutes: targetMinutes ?? Math.min(input.duration, Math.max(20, Math.ceil(estimateWorkoutSeconds(rows) / 60))),
         exercises, sourceReferenceKeys: [...usedReferences],
         ...(structuredIntake ? { coachReview: {
           goalSupport: `${session.objective}. This session emphasizes ${session.emphasis.toLowerCase()}.`,

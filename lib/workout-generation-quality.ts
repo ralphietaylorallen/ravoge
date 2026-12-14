@@ -10,6 +10,7 @@ import { provenanceSchema, validateWorkoutProvenance, type RowProvenance } from 
 import { isMobilityExercise, isProgramAnchor, programRecoveryFinish, projectProgrammingLibrary } from "./programming-library.ts";
 import { matchTrainingWorkoutExamples } from "./training-workout-examples.ts";
 import { matchWorkoutBlocks } from "./workout-block-selection.ts";
+import { workoutTargetMinutes } from "./workout-engine-policy.ts";
 import { rankProgramFinishers } from "./workout-variation.ts";
 
 // Fixed application-owned diagnostics only: never retain or echo rejected model
@@ -78,7 +79,7 @@ function effortCeiling(input: GenerationInput) {
     input.programSession?.decision?.effortCeiling ?? 8);
 }
 function workoutTimingBudget(input: GenerationInput) {
-  const scheduledSeconds = (input.scheduledDurationMinutes ?? 0) * 60;
+  const scheduledSeconds = ((input.programSession ? workoutTargetMinutes(input) : input.scheduledDurationMinutes) ?? 0) * 60;
   return scheduledSeconds
     ? { minimumEstimatedSeconds: scheduledSeconds - 59, maximumEstimatedSeconds: scheduledSeconds }
     : { minimumEstimatedSeconds: Math.min(15, input.duration * 0.4) * 60, maximumEstimatedSeconds: input.duration * 60 + 180 };

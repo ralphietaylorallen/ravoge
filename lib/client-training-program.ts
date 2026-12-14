@@ -1,3 +1,4 @@
+import type { DailyTrainingContext } from "./training-day-context.ts";
 import type { WorkoutProtocol } from "./workout-protocol.ts";
 
 export const PROGRAM_EXERCISE_COUNT = 10;
@@ -9,6 +10,10 @@ const focuses = {
   muscle_gain: "Muscle growth",
   body_recomposition: "Build or maintain muscle while supporting fat loss",
   mobility: "Controlled range of motion and strength",
+  strength: "Build repeatable strength and force production",
+  general_fitness: "Build full-body strength and aerobic fitness",
+  conditioning: "Improve sustainable aerobic work",
+  athletic_performance: "Build strength and conditioning for athletic performance",
 } as const;
 type Goal = keyof typeof focuses;
 export function isTrainingProgramGoal(value: unknown): value is Goal {
@@ -33,6 +38,7 @@ const adaptationObjectives: Record<Adaptation, string> = {
 };
 const adaptationGoal: Record<Goal, Adaptation> = {
   fat_loss: "body_composition", muscle_gain: "hypertrophy", body_recomposition: "body_composition", mobility: "preparation",
+  strength: "strength_power", general_fitness: "preparation", conditioning: "body_composition", athletic_performance: "strength_power",
 };
 const adaptationProgression: Record<Adaptation, string> = {
   preparation: "Progress technique and controlled range before adding reps, then small load or total work increases when tolerated.",
@@ -66,16 +72,16 @@ export function buildClientTrainingProgram(input: {
   sessionMinutes: number;
   preferredDays: string[];
   experience: string;
-  recentWorkoutDays: number;
-  recovery: number;
-  soreness: number;
-  sleepQuality: number;
-  stress: number;
+  recentWorkoutDays: number | null;
+  recovery: number | null;
+  soreness: number | null;
+  sleepQuality: number | null;
+  stress: number | null;
   coachSelectedAdaptation?: Adaptation;
   previousProgram?: ClientTrainingProgram | null;
 }): ClientTrainingProgram {
-  const startLow = input.experience === "beginner" || input.recentWorkoutDays < input.sessionsPerWeek
-    || input.recovery <= 2 || input.soreness >= 4 || input.sleepQuality <= 2 || input.stress >= 4;
+  const startLow = input.experience === "beginner" || (input.recentWorkoutDays ?? 0) < input.sessionsPerWeek
+    || (input.recovery ?? 3) <= 2 || (input.soreness ?? 3) >= 4 || (input.sleepQuality ?? 3) <= 2 || (input.stress ?? 3) >= 4;
   const previous = input.previousProgram;
   const retained = previous?.goal === input.goal && previous.coachSelectedAdaptation === input.coachSelectedAdaptation
     && isTrainingAdaptation(previous.adaptation) ? previous : null;
@@ -98,8 +104,8 @@ export function buildClientTrainingProgram(input: {
   const startsOn = previous?.goal === input.goal && (!previous.adaptation || previous.adaptation === adaptation)
     ? previous.startsOn : input.startsOn;
   const objective = input.goal === "mobility" && adaptation === "preparation" ? focuses.mobility
-    : input.goal === "body_recomposition" && !input.coachSelectedAdaptation && adaptation === "body_composition"
-      ? focuses.body_recomposition : adaptationObjectives[adaptation];
+    : !input.coachSelectedAdaptation && (adaptation === adaptationGoal[input.goal] || input.goal === "conditioning")
+      ? focuses[input.goal] : adaptationObjectives[adaptation];
   return {
     version: 1, startsOn, goal: input.goal, adaptation, adaptationReason,
     ...(input.coachSelectedAdaptation ? { coachSelectedAdaptation: input.coachSelectedAdaptation } : {}),
@@ -172,11 +178,19 @@ export function programSessionDecision(session: ProgramSession, evidence: {
   readiness?: { answers: number[]; hasPain: boolean } | null;
   recentReports?: { hoursAgo: number; painFlags: number; missedSets: number; adjustedSets: number }[];
   loggedWork: boolean;
+  dailyContext?: DailyTrainingContext;
 }): SessionDecision {
   if (session.reassess) return { mode: "recover", reason: "This is the scheduled deload and reassessment week.", effortCeiling: 6 };
   const recent = evidence.recentReports?.find(report => report.hoursAgo >= 0 && report.hoursAgo <= 72);
   if (evidence.readiness?.hasPain || evidence.readiness?.answers.some(score => score > 0 && score < 3) || (recent?.painFlags ?? 0) > 0) {
     return { mode: "recover", reason: "Today’s check-in or a recent session indicates that the coach should review a lighter dose.", effortCeiling: 6 };
+  }
+  if (evidence.dailyContext?.daysUntilSession === 0) {
+    const poorSleep = evidence.dailyContext.sleep.filter(entry => entry.daysAgo <= 2 && entry.score < 60).length >= 2;
+    const strenuousOutsideTraining = evidence.dailyContext.activity.some(entry =>
+      entry.daysAgo === 0 && entry.minutes >= 45 && (entry.effort ?? 0) >= 8);
+    if (poorSleep || strenuousOutsideTraining) return { mode: "recover", effortCeiling: 5,
+      reason: poorSleep ? "Recent sleep logs favor a lighter session." : "Logged strenuous activity today favors a lighter session." };
   }
   if (!evidence.loggedWork || (recent?.missedSets ?? 0) > 0 || (recent?.adjustedSets ?? 0) > 0) {
     return { mode: "hold", reason: evidence.loggedWork ? "A recent session included missed or adjusted work."

@@ -134,13 +134,18 @@ export function retrieveGymKnowledge(input:GenerationInput,analysis:TrainingAnal
   }
   return selected;
 }
-export async function generateIntelligentWorkout(input:GenerationInput,client?:Client) {
+export async function generateIntelligentWorkout(input:GenerationInput,client?:Client,allowProvider=true) {
   if (!input.programSession && input.requireGymProgramming && (input.schemaVersion !== 2 || !(input.knowledgeCatalog ?? input.references).length)) {
     return { workout: null, reason: "invalid_output" as const, intelligence: undefined, method: undefined,
       blocker: "No loaded gym workout supports this client’s profile yet. Add compatible gym programming or build the workout manually." };
   }
-  if(input.schemaVersion!==2) return {...await generateAssistedWorkout(input,client),intelligence:undefined};
-  const sdk=client??(process.env.OPENAI_API_KEY?new OpenAI({maxRetries:0,timeout:input.intakeContext?.version===2?22000:16000}):undefined);
+  if (input.schemaVersion !== 2) {
+    const result = allowProvider ? await generateAssistedWorkout(input, client) : { workout: null, reason: "unavailable" as const };
+    return { ...result, intelligence: undefined, evidence: undefined };
+  }
+  const structuredTimeout = input.intakeContext?.version === 2 ? 22000 : 16000;
+  const sdk = allowProvider ? client ?? (process.env.OPENAI_API_KEY
+    ? new OpenAI({ maxRetries: 0, timeout: structuredTimeout }) : undefined) : undefined;
   const structuredIntake = input.intakeContext?.version === 2;
   const reviewed = input.programSession || (structuredIntake && sdk) ? reviewedExerciseEvidence(input) : null;
   if (structuredIntake) {
@@ -181,9 +186,9 @@ export async function generateIntelligentWorkout(input:GenerationInput,client?:C
   }
   const prepared = { ...input, candidates, references, intelligence };
   const programDraft = generateProgramDraft(prepared, coachEditScore(prepared));
-  const result = await generateAssistedWorkout(programDraft
+  const result = allowProvider ? await generateAssistedWorkout(programDraft
     ? { ...prepared, programDraftGuide: programDraft.exercises, generationDeadline: Math.min(prepared.generationDeadline ?? Infinity, Date.now() + 14_000) }
-    : prepared, sdk);
+    : prepared, sdk) : { workout: null, reason: "unavailable" as const };
   if (!result.workout && programDraft) {
     return { workout: programDraft, model: "ravoge-program-v1", intelligence, evidence: input.evidence,
       method: "deterministic_program_v1" as const, providerIssue: result.reason, reason: undefined };

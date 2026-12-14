@@ -10,15 +10,16 @@ import { generationSaveIssue } from "@/lib/workout-generation-quality";
 import { type GenerationInput } from "@/lib/workout-generation";
 import { generateIntelligentWorkout } from "@/lib/workout-intelligence";
 
-import { buildClientTrainingProgram, isTrainingProgramGoal, PROGRAM_EXERCISE_COUNT, programSession, programSessionDecision, readClientTrainingProgram } from "@/lib/client-training-program";
+import { PROGRAM_EXERCISE_COUNT, programSession, programSessionDecision } from "@/lib/client-training-program";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone, shiftLocalDate } from "@/lib/timezone";
-import { ageFromBirthYear } from "@/lib/session-programming";
+import { workoutClientContext } from "@/lib/workout-client-context";
+import { WORKOUT_ENGINE_VERSION } from "@/lib/workout-engine-policy";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type GeneratedWorkoutDraftResult =
   | { ok: true; prescriptionId: string; generationIssue: string; workoutId?: string; reused?: boolean }
-  | { ok: false; status: number; message: string; canUseSavedWorkout?: boolean; intakeReviewRequired?: boolean; needsInitialIntake?: boolean };
+  | { ok: false; status: number; message: string; canUseSavedWorkout?: boolean; intakeReviewRequired?: boolean; needsInitialIntake?: boolean; needsBirthYear?: boolean };
 
 export async function createGeneratedWorkoutDraft({
   clientId,
@@ -28,6 +29,7 @@ export async function createGeneratedWorkoutDraft({
   plannedFor,
   replaceDraftId,
   requireGymProgramming = false,
+  requestId,
   sessionDate,
   supabase,
   userId,
@@ -39,6 +41,7 @@ export async function createGeneratedWorkoutDraft({
   plannedFor?: { date: string; time: string; durationMinutes?: 45 | 60 };
   replaceDraftId?: string;
   requireGymProgramming?: boolean;
+  requestId?: string;
   sessionDate?: string;
   supabase: SupabaseClient;
   userId: string;
@@ -54,14 +57,19 @@ export async function createGeneratedWorkoutDraft({
     }).abortSignal(AbortSignal.timeout(5000))
     : bookingId
     ? await supabase.rpc("begin_booking_workout_draft", {target_booking_id:bookingId,target_client_user_id:clientId}).abortSignal(AbortSignal.timeout(5000))
+    : requestId
+    ? await supabase.rpc("begin_workout_now_draft", {
+      target_organization_id: organizationId, target_client_user_id: clientId, request_id: requestId,
+    }).abortSignal(AbortSignal.timeout(5000))
     : await supabase.rpc("generate_initial_prescription_v0", {target_client_user_id:clientId}).abortSignal(AbortSignal.timeout(5000));
   const scheduled = !!bookingId || !!plannedFor;
-  if (scheduled && !initial.error && initial.data?.workoutId) return {ok:true,prescriptionId:initial.data.prescriptionId ?? "",workoutId:initial.data.workoutId,generationIssue:""};
-  let data = scheduled ? initial.data?.prescriptionId : initial.data;
+  const controlledRequest = scheduled || !!requestId;
+  if (controlledRequest && !initial.error && initial.data?.workoutId) return {ok:true,prescriptionId:initial.data.prescriptionId ?? "",workoutId:initial.data.workoutId,generationIssue:""};
+  let data = controlledRequest ? initial.data?.prescriptionId : initial.data;
   let error = initial.error;
   let replacement = false;
-  if (scheduled && initial.data?.busy) return {ok:false,status:409,message:"This workout is still being prepared. Reopen the plan in a moment."};
-  if (scheduled && !error && initial.data?.reused && typeof data === "string") {
+  if (controlledRequest && initial.data?.busy) return {ok:false,status:409,message:"This workout is still being prepared. Reopen the plan in a moment."};
+  if (controlledRequest && !error && initial.data?.reused && typeof data === "string") {
     if (data !== replaceDraftId) return { ok: true, prescriptionId: data, generationIssue: "", reused: true };
     const pending = await supabase.rpc("begin_workout_draft_replacement", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     if (pending.data?.busy) return { ok: false, status: 409, message: "A new draft is already being prepared. Try again in a moment." };
@@ -132,7 +140,7 @@ export async function createGeneratedWorkoutDraft({
     supabase.from("organizations").select("timezone").eq("id", organizationId)
       .abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
   ]);
-  if (intake.error || recent.error || approved.error || saved.error || sessionContext.error || manualPlans.error || gym.error) {
+  if (intake.error || !intake.data || recent.error || approved.error || saved.error || sessionContext.error || manualPlans.error || gym.error) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     return { ok: false, status: 503, canUseSavedWorkout: true, message: "The saved intake, coach edits or recent sessions could not be loaded. Try again." };
   }
@@ -142,17 +150,12 @@ export async function createGeneratedWorkoutDraft({
   ].sort((a, b) => (Date.parse(b.changed_at ?? "") || 0) - (Date.parse(a.changed_at ?? "") || 0)).slice(0, 8);
   const timezone = gym.data?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE;
   const today = localDateInTimeZone(new Date(), timezone);
-  // Existing screened intakes predate the saved-plan UI. Use the same builder,
-  // with the saved intake date so repeatedly generating does not reset week one.
-  const program = readClientTrainingProgram(intake.data?.custom_fields) ?? (intake.data && isTrainingProgramGoal(input.goal)
-    ? buildClientTrainingProgram({
-      startsOn: localDateInTimeZone(intake.data.created_at, timezone), goal: input.goal,
-      sessionsPerWeek: input.frequency, sessionMinutes: input.duration,
-      preferredDays: intake.data.preferred_training_days ?? [], experience: input.experience,
-      recentWorkoutDays: input.intakeContext?.recentWorkoutDays ?? 0,
-      recovery: intake.data.recovery_perception ?? 3, soreness: intake.data.soreness_fatigue ?? 3,
-      sleepQuality: intake.data.sleep_quality ?? 3, stress: intake.data.stress_level ?? 3,
-    }) : null);
+  const { age, plan: program, intakeFormat } = workoutClientContext(input, intake.data, timezone);
+  if (age === null) {
+    await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
+    return { ok: false, status: 422, needsBirthYear: true,
+      message: "Confirm the client’s birth year to finish preparing this workout. Their saved intake is ready to use." };
+  }
   const draftDate = plannedFor?.date ?? sessionDate ?? today;
   const lastLogDate = draftDate < today ? draftDate : today;
   const firstLogDate = shiftLocalDate(lastLogDate, -6)!;
@@ -184,6 +187,7 @@ export async function createGeneratedWorkoutDraft({
   const readiness = scheduled && !dayOfSession ? null : input.todayReadiness;
   const decision = trainingSession && programSessionDecision(trainingSession, {
     readiness,
+    dailyContext,
     recentReports: sessionContext.data?.sessions,
     loggedWork: ((input.history ?? []) as GenerationInput["history"]).some(workout => workout.status === "completed"
       && workout.exercises.some(exercise => (exercise.performance?.recorded ?? 0) > 0)),
@@ -199,7 +203,7 @@ export async function createGeneratedWorkoutDraft({
     draftVariationSeed: data,
     todayReadiness: readiness,
     recentSessionContext: sessionContext.data,
-    age: ageFromBirthYear(intake.data?.birth_year),
+    age,
     dailyContext,
     rowingSplitSeconds: rowingSplit,
     coachWorkoutHistory: coachWorkoutHistory(edited),
@@ -215,9 +219,8 @@ export async function createGeneratedWorkoutDraft({
     .eq("coach_user_id", userId)
     .gte("generated_at", new Date(Date.now() - 60_000).toISOString())
     .abortSignal(AbortSignal.timeout(5000));
-  const result = countError || (count ?? 4) > 3
-    ? { workout: null, reason: "unavailable" as const, intelligence: undefined }
-    : await generateIntelligentWorkout(generationInput);
+  const allowProvider = !countError && count !== null && count <= 3;
+  const result = await generateIntelligentWorkout(generationInput, undefined, allowProvider);
   if (!result.workout || result.workout.exercises.length !== generationInput.generatedExerciseCount) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     if (countError || count === null) return { ok: false, status: 503, canUseSavedWorkout: !trainingSession, message: "Ravoge could not check the recent generation count. Try again shortly." };
@@ -252,6 +255,8 @@ export async function createGeneratedWorkoutDraft({
     proposed_workout: workout,
     generation_details: {
       model: result.model,
+      engineVersion: WORKOUT_ENGINE_VERSION,
+      intakeFormat,
       ...(generationInput.programSession ? { programSession: generationInput.programSession } : {}),
       ...("method" in result && result.method ? {method:result.method,providerIssue:result.providerIssue}:{}),
       ...(result.intelligence ? { intelligence: result.intelligence, sourceReviewIds: result.workout.sourceReviewIds ?? [] } : {}),

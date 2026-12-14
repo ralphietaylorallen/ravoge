@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { WorkoutBirthYearForm } from "./workout-birth-year-form";
 import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
@@ -9,6 +10,7 @@ export function PrepareSessionWorkout({ clientId, bookingId, replaceDraftId }: {
   const router = useRouter();
   const [pending,setPending] = useState(false);
   const [error,setError] = useState("");
+  const [needsBirthYear, setNeedsBirthYear] = useState(false);
   const [requiresIntakeReview, setRequiresIntakeReview] = useState(false);
   async function generate() {
     if (pending) return;
@@ -20,6 +22,7 @@ export function PrepareSessionWorkout({ clientId, bookingId, replaceDraftId }: {
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
+        setNeedsBirthYear(result.needsBirthYear === true);
         setRequiresIntakeReview(result.requiresIntakeReview === true);
         setError(result.error || "The workout draft could not be prepared. Try again.");
         return;
@@ -33,6 +36,7 @@ export function PrepareSessionWorkout({ clientId, bookingId, replaceDraftId }: {
     <button type="button" className={styles.action} disabled={pending} onClick={() => void generate()}>{pending ? "Generating…" : replaceDraftId ? "Generate Another Draft" : "Generate Workout"}</button>
     {pending && <p role="status">Preparing this session’s workout. This can take up to a minute.</p>}
     {error && <p className={`${styles.notice} ${styles.error}`} role="alert">{error}</p>}
+    {needsBirthYear && <WorkoutBirthYearForm clientId={clientId} />}
     {requiresIntakeReview && <Link className={styles.secondaryAction} href={coachClientIntakeHref(clientId)}>Open Client Intake</Link>}
   </div>;
 }

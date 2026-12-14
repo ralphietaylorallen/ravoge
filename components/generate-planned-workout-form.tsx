@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { WorkoutBirthYearForm } from "./workout-birth-year-form";
 import { GENERATED_WORKOUT_DURATIONS } from "@/lib/planned-workout-duration";
 import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
   const inFlight = useRef(false);
   const [connectionInterrupted, setConnectionInterrupted] = useState(false);
   const [error, setError] = useState("");
+  const [needsBirthYear, setNeedsBirthYear] = useState(false);
   const [requiresIntakeReview, setRequiresIntakeReview] = useState(false);
   const [selectedClient, setSelectedClient] = useState(clientId);
   const changingClient = selectedClient !== clientId;
@@ -48,6 +50,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
+        setNeedsBirthYear(result.needsBirthYear === true);
         setRequiresIntakeReview(result.requiresIntakeReview === true);
         setError(result.error ?? "This workout couldn’t be generated. Try again.");
         return;
@@ -92,5 +95,6 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
       {error && <p role="alert" className={`${styles.notice} ${styles.error}`}>{error}</p>}
       {requiresIntakeReview && <Link className={workspace.secondaryButton} href={coachClientIntakeHref(selectedClient)}>Open Client Intake</Link>}
     </form>
+    {needsBirthYear && <WorkoutBirthYearForm clientId={selectedClient} />}
   </section>;
 }
