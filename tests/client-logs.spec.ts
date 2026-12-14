@@ -12,6 +12,7 @@ test("Client logs actual recovery and daily activity without changing completed 
  const before=await api.from("workout_assignments").select("*,workout_exercises(*,workout_sets(*))").eq("id",workoutId).single();expect(before.error).toBeNull();
  async function login(p:Page,u:typeof client){await p.goto("/login");await p.getByLabel("Email",{exact:true}).fill(u.email);await p.getByLabel("Password",{exact:true}).fill(u.password);await p.getByRole("button",{name:"Login",exact:true}).click();await expect(p).toHaveURL(new RegExp(`/${u.role}$`),{timeout:25000});}
  await login(page,client);
+ await page.getByRole("navigation",{name:"client navigation"}).getByRole("link",{name:"Workouts",exact:true}).click();
  await page.getByRole("link",{name:"Completed logging QA session",exact:false}).click();
  const recovery=page.getByRole("region",{name:"Workout recovery"});
  await recovery.getByText("Log sauna",{exact:true}).click();
