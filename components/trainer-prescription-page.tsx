@@ -16,6 +16,7 @@ import { TRAINING_FOCUS } from "@/lib/training-focus";
 import { programmingEvidence } from "@/lib/programming-evidence";
 
 import type { EvidenceCollection } from "@/lib/exercise-evidence";
+import type { LoadPrescription } from "@/lib/starting-load";
 import type { ProvenanceAudit } from "@/lib/workout-provenance";
 
 export async function TrainerPrescriptionPage({ params, role="coach", searchParams }: { role?:"coach"|"owner"; params: Promise<{ clientId: string; prescriptionId: string }>; searchParams?: Promise<{ mode?: string }> }) {
@@ -34,6 +35,16 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
   ]);
   if (!client || !prescription) notFound();
   const savedDraft=savedWorkoutPreparation(prescription.generation_context?.coachDraft);
+  const draftRows = (savedDraft?.exercises ?? prescription.original_recommendation) as RecommendationExercise[];
+  const hasPendingLoad = draftRows.some(row => row.load == null && row.loadPrescription?.calibrationRequired);
+  const { data: refreshedLoads } = hasPendingLoad && !prescription.generation_context?.intakeReviewRequired
+    ? await supabase.rpc("preview_workout_starting_loads", { target_prescription_id: prescriptionId }) : { data: [] };
+  const proposals = new Map((refreshedLoads as { exerciseId: string; load: number; loadPrescription: LoadPrescription }[] | null ?? [])
+    .map(item => [item.exerciseId, item]));
+  const reviewRows = draftRows.map(row => {
+    const proposal = row.load == null ? proposals.get(row.libraryExerciseId) : undefined;
+    return proposal ? { ...row, load: proposal.load, loadUnit: "lb", loadPrescription: proposal.loadPrescription } : row;
+  });
   const recommendation = prescription.original_recommendation as RecommendationExercise[];
   const bookingId=typeof prescription.generation_context?.preparedBookingId==="string"?prescription.generation_context.preparedBookingId:undefined;
   const {data:preparedBooking}=bookingId?await supabase.from("bookings").select("starts_at,ends_at,timezone,status").eq("id",bookingId).eq("organization_id",membership.organization_id).eq("coach_user_id",userId).eq("client_user_id",clientId).maybeSingle():{data:null};
@@ -68,10 +79,12 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     weight_semantics: currentRules.get(e.id)?.weight_semantics, prescription_type: currentRules.get(e.id)?.prescription_type }));
   const fallback = prescription.engine_version.endsWith("-fallback");
   const programFallback = prescription.generation_context?.generationDetails?.model === "ravoge-program-v1";
+  const today = localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE);
+  const assignedDate = slot?.date ?? savedDraft?.scheduledDate ?? today;
   const retryHref = bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}` : `/${role}/workout-now?client=${clientId}`;
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coach?.full_name ?? "Coach"} role={role}>
     <Link className={styles.backLink} href={returnToPlan ? planHref : bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}${preparing ? "?mode=prepare" : ""}` : `/${role}/clients/${clientId}`}>{returnToPlan ? "← Back to Plan" : bookingId ? "← Back to session" : `← Back to ${client.full_name}`}</Link>
-    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Review generated workout</h2></div><p>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {programSession?.emphasis ?? prescription.objective}</p></div>
+    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Workout ready</h2></div><p>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {programSession?.emphasis ?? prescription.objective}</p></div>
     {programSession && <div className={styles.notice}>
       <p>{typeof programSession.phaseName === "string" ? programSession.phaseName : `Phase ${programSession.phase}`} · Week {programSession.week} · Session {programSession.day}</p>
     </div>}
@@ -84,12 +97,11 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     </section>}
     {bookingId&&preparedBooking&&<p className={styles.notice}>Prepared for <Link href={`/${role}/clients/${clientId}/sessions/${bookingId}`}>{new Date(preparedBooking.starts_at).toLocaleString("en-US",{timeZone:preparedBooking.timezone,dateStyle:"full",timeStyle:"short"})}</Link>. The day-of-session readiness check is still required separately.</p>}
     {prescription.generation_context?.intakeReviewRequired&&<p role="alert">Intake updated. Generate a new workout before assigning.</p>}
-    {role === "coach" && !!snapshot?.references.length && <p className={styles.profileMeta}>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>}
-    <PrescriptionReviewForm workoutNow={role === "coach" && !slot && !!prescription.generation_context?.workoutNowRequest} showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
+    <PrescriptionReviewForm workoutNow={role === "coach" && assignedDate <= today} showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
       scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
       weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
-      duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={savedDraft?.exercises ?? recommendation}
-      prescriptionId={prescriptionId} scheduledDate={slot?.date ?? savedDraft?.scheduledDate ?? localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
+      duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={reviewRows}
+      prescriptionId={prescriptionId} scheduledDate={assignedDate}
       title={role === "coach" && slot ? scheduledWorkoutTitle(slot.date, slot.time) : savedDraft?.title ?? prescription.title}
       instructions={savedDraft?.instructions} draftRevision={Number(prescription.generation_context?.preparationRevision??0)} bookingId={bookingId} />
     <details className={styles.operationCard}><summary>Plan details</summary>{programSession?.decision?.reason && <p>{programSession.decision.reason}</p>}<section className={styles.rationalePanel}><div><span>Objective</span><strong>{prescription.objective}</strong></div><div><span>Duration</span><strong>{prescription.estimated_duration_minutes} minutes</strong></div><div><span>Volume intent</span><strong>{prescription.volume_intent}</strong></div><p>{poundsInText(prescription.rationale)}</p></section>
@@ -109,7 +121,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
           ? role === "owner" && <p>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>
           : <p>No compatible gym reference was recorded for this draft.</p>}
         <p>Added movements: {((prescription.generation_context?.addedExerciseIds??[]) as string[]).map(id=>exerciseOptions.find(e=>e.id===id)?.name??'approved exercise').join(', ')||'None'}.</p>
-        {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment weights are unconfirmed. Confirm any starting load marked for review before assigning.</p>}</>}
+        {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment sizes are unlisted. Choose any missing load on the first set.</p>}</>}
     </section>
     </details>
     {role === "coach" && (bookingId || !plannedDate) && <details className={styles.operationCard}><summary>Generate another draft</summary><PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} /></details>}
