@@ -632,14 +632,23 @@ export async function approvePrescriptionAction(
   }
   const prepared=Boolean(currentDraft.generation_context?.preparedBookingId)||Number(currentDraft.generation_context?.preparationRevision??0)>0;
   const approval={exercises,target_prescription_id:prescriptionId,workout_instructions:instructions||null,workout_scheduled_date:scheduledDate,workout_title:title,workout_duration_minutes:duration};
-  const {data:assignedWorkoutId,error}=plannedSchedule
+  const startNow = membership.role === "coach" && formData.get("intent") === "start";
+  const {data:assignedWorkoutId,error}=membership.role === "coach"
+    ? await supabase.rpc("commit_coach_workout", {
+      ...approval, target_client_user_id: clientId, target_organization_id: membership.organization_id,
+      workout_title: plannedSchedule ? scheduledWorkoutTitle(plannedDate, plannedTime) : title,
+      expected_revision: expectedRevision, start_now: startNow,
+    })
+    : plannedSchedule
     ? await supabase.rpc("approve_scheduled_prescription", { ...approval, workout_title: scheduledWorkoutTitle(plannedDate, plannedTime), workout_scheduled_time: plannedTime, expected_revision: expectedRevision })
     : prepared
     ? await supabase.rpc("approve_prepared_prescription",{...approval,expected_revision:expectedRevision})
     : await supabase.rpc("approve_pound_prescription",approval);
   if (error) {
     const scheduledDuration = currentDraft.generation_context?.scheduledDurationMinutes;
-    const message = error.message === "Scheduled workout length changed. Generate a fresh draft"
+    const message = error.message === "Start this workout on its scheduled day"
+      ? "This workout is scheduled for a future date. Assign it now or start it on that day."
+      : error.message === "Scheduled workout length changed. Generate a fresh draft"
       ? "The appointment length changed. Reopen the session to generate a fresh draft."
       : scheduledDuration && error.message === `Workout does not fit the scheduled ${scheduledDuration} minutes`
         ? `Adjust the exercise work and rest to fit the ${scheduledDuration}-minute session before assigning.`
@@ -660,6 +669,9 @@ export async function approvePrescriptionAction(
   revalidatePath("/client");
   revalidatePath("/client/schedule");
   if (membership.role === "coach") revalidatePath("/coach/workout-now");
-  const quickMode = membership.role === "coach" && formData.get("intent") === "save-and-open" ? "?mode=now" : "";
-  redirect(typeof assignedWorkoutId === "string" && UUID_PATTERN.test(assignedWorkoutId) ? `/${membership.role}/clients/${clientId}/workouts/${assignedWorkoutId}${quickMode}` : `/${membership.role}/clients/${clientId}?notice=prescription-assigned`);
+  const clientPath = `/${membership.role}/clients/${clientId}`;
+  const id = typeof assignedWorkoutId === "string" && UUID_PATTERN.test(assignedWorkoutId) ? assignedWorkoutId : null;
+  if (membership.role === "coach") redirect(startNow && id ? `${clientPath}/workouts/${id}?mode=now`
+    : `${clientPath}?tab=workouts&notice=prescription-assigned${id ? `#workout-${id}` : ""}`);
+  redirect(id ? `${clientPath}/workouts/${id}` : `${clientPath}?notice=prescription-assigned`);
 }

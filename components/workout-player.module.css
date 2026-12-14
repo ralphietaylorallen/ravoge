@@ -39,3 +39,33 @@
   :global([data-account-role="client"]) .set[open] .fields { gap: .75rem; }
   :global([data-account-role="client"]) .set[open] { padding: .9rem; }
 }
+
+.exercisePane { display: grid; gap: .9rem; min-width: 0; }
+.exercisePane[hidden] { display: none; }
+.focused { gap: .8rem; }
+.focused .header { padding: clamp(1rem, 3vw, 1.5rem); gap: .45rem; }
+.focused .header > h2 { font-size: clamp(1.4rem, 4vw, 2rem); }
+.focused :is(p, h3) { margin: 0; }
+.workoutNavigation {
+  position: sticky;
+  top: .4rem;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .4rem;
+  padding: .45rem;
+  border: 1px solid var(--ui-divider, #cbd2cf);
+  border-radius: 12px;
+  background: var(--ui-input, #161713);
+}
+.player .workoutNavigation button { padding: .55rem .25rem; min-width: 0; line-height: 1.2; }
+.player .workoutNavigation button:last-child:not(:disabled) { font-weight: 750; border-color: var(--ui-gold, #b49b70); }
+.overviewList { display: grid; gap: .35rem; list-style: none; margin: 0; padding: 0; }
+.overviewList li { min-width: 0; }
+.overviewList button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .65rem; text-align: left; }
+.overviewList button[aria-current] { border-color: var(--ui-gold, #b49b70); }
+.overviewList small { display: block; margin-top: .15rem; color: var(--ui-muted, #626462); }
+.overviewList strong { display: block; overflow-wrap: anywhere; }
+.sessionActions, .coachCues { border-block-start: 1px solid var(--ui-divider, #cbd2cf); padding-top: .45rem; }
+.sessionActions > summary, .coachCues > summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
+.sessionActions[open] > :not(summary) { margin-inline-end: .75rem; }
