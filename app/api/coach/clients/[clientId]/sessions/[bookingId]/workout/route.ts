@@ -27,7 +27,7 @@ export async function POST(request:Request,{params}:{params:Promise<{clientId:st
   const sessionDate = localDateInTimeZone(booking.data.starts_at, booking.data.timezone);
   const dayOfSession = !!replaceDraftId && sessionDate === localDateInTimeZone(new Date(), booking.data.timezone);
   const result=await createGeneratedWorkoutDraft({clientId,bookingId,sessionDate,replaceDraftId,dayOfSession,requireGymProgramming:true,organizationId:membership.organization_id,supabase,userId});
-  if(!result.ok)return reply({error:result.message,requiresIntakeReview:result.intakeReviewRequired === true},result.status);
+  if(!result.ok)return reply({error:result.message,requiresIntakeReview:result.intakeReviewRequired === true, needsBirthYear:result.needsBirthYear === true},result.status);
   revalidatePath(`/coach/clients/${clientId}/sessions/${bookingId}`);
   revalidatePath(`/coach/clients/${clientId}`);
   return reply({url:result.workoutId ? `/coach/clients/${clientId}/workouts/${result.workoutId}` : `/coach/clients/${clientId}/prescriptions/${result.prescriptionId}`},201);

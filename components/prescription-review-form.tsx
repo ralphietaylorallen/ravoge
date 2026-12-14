@@ -76,6 +76,7 @@ export function PrescriptionReviewForm({
   scheduledTime,
   lockedSchedule = false,
   showProgramBlocks = false,
+  workoutNow = false,
 }: {
   clientId: string;
   exercises: RecommendationExercise[];
@@ -94,6 +95,7 @@ export function PrescriptionReviewForm({
   scheduledTime?: string;
   lockedSchedule?: boolean;
   showProgramBlocks?: boolean;
+  workoutNow?: boolean;
 }) {
   const demo=useDemo();
   const approve = demo?.approve ?? approvePrescriptionAction.bind(null, clientId, prescriptionId);
@@ -107,6 +109,9 @@ export function PrescriptionReviewForm({
   const [state, action, pending] = useActionState<PrescriptionActionState, FormData>(submitReview, { status: "idle" });
   const [intent,setIntent]=useState("assign");
   const [rows, setRows] = useState<ReviewRow[]>(exercises.map((exercise, index) => ({ ...exercise, rowId: index + 1 })));
+  const requiredEquipment = [...new Set(rows.flatMap(row =>
+    exerciseOptions.find(option => option.id === row.libraryExerciseId)?.equipment_requirements ?? []))].sort();
+  const equipmentKnown = rows.every(row => exerciseOptions.some(option => option.id === row.libraryExerciseId));
   const estimatedMinutes = scheduledDuration ? Math.ceil(estimateWorkoutSeconds(rows) / 60) : null;
   const [nextId, setNextId] = useState(exercises.length + 1);
   const firstOption = exerciseOptions[0];
@@ -149,9 +154,17 @@ export function PrescriptionReviewForm({
     }}>
       {quality && <input type="hidden" name="quality" value="yes"/>}
       <input type="hidden" name="draftRevision" value={revision}/>
+      <section aria-labelledby="workout-equipment">
+        <h3 id="workout-equipment">Equipment for this workout</h3>
+        <p>{requiredEquipment.length ? requiredEquipment.map(type => type.replaceAll("_", " ")).join(", ")
+          : equipmentKnown ? "Bodyweight only" : "Check the exercise list for equipment."}</p>
+      </section>
       <div className={styles.reviewQuickActions}>
         <span>{scheduledDate}{scheduledTime && ` · ${scheduledTime}`} · {scheduledDuration ?? duration} min</span>
-        <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
+        {workoutNow && <button className={styles.action} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={() => setIntent("save-and-open")}>
+          {pending && intent === "save-and-open" ? "Opening…" : "Assign & Open Workout"}
+        </button>}
+        <button className={workoutNow ? styles.secondaryAction : styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
       </div>
 
       {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
@@ -248,7 +261,7 @@ export function PrescriptionReviewForm({
       </details>
       <div className={styles.reviewFooter}>
         {!demo && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-draft" formNoValidate onClick={()=>setIntent("save-draft")}>{pending && intent==="save-draft" ? "Saving draft…" : "Save Draft"}</button>}
-        {!demo && automaticTitle && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={()=>setIntent("save-and-open")}>
+        {!demo && automaticTitle && !workoutNow && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={()=>setIntent("save-and-open")}>
           {pending && intent==="save-and-open" ? "Opening…" : "Assign and open in player"}
         </button>}
       </div>

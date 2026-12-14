@@ -311,7 +311,7 @@ test("saved phase drafts use the approved catalog to complete ten linked and ind
     const blocks = ["warmup", "preparation", "strength", "strength", "strength", "accessory", "accessory", "accessory", "accessory", "finisher"];
     return { status: "completed", output_text: JSON.stringify({
       title: "Phase two muscle growth", rationale: "Progresses the saved phase and starts with movement preparation.",
-      durationMinutes: 35, sourceReferenceKeys: ["reference_1"],
+      durationMinutes: 45, sourceReferenceKeys: ["reference_1"],
       coachReview: {
         goalSupport: "Build repeatable strength and progress gradual training volume.",
         weeklyPlan: [1, 2, 3].map(day => ({ day, focus: "Alternate full-body movement emphases." })),
@@ -323,7 +323,7 @@ test("saved phase drafts use the approved catalog to complete ten linked and ind
         return {
           exerciseKey: `exercise_${calls === 2 && index === 4 ? 6 : calls === 2 && index === 5 ? 5 : index + 1}`,
           sets: paired ? 3 : 2, reps: 8,
-          restSeconds: index === 3 ? 0 : 60, notes: "", reason: "Chosen for the movement slot and saved weekly emphasis.",
+          restSeconds: index === 3 ? 0 : 89, notes: "", reason: "Chosen for the movement slot and saved weekly emphasis.",
           protocol: { ...defaultProtocol(), block, format: paired ? "superset" : "straight", group: paired ? "Block A pair" : "" },
           provenance: index === 3
             ? { referenceKey: "reference_1", segmentKey: "workout_1", adaptation: "Uses the saved main movement.", substitutionReason: "", evidenceIds: [] }

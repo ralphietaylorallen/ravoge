@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
       return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId || result.reused ? 200 : 201);
     }
     if (!result.canUseSavedWorkout || (!result.needsInitialIntake && (durationMinutes || replaceDraftId))) {
-      return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
+      return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true, needsBirthYear: result.needsBirthYear === true }, result.status);
     }
   }
   const { data: rotation, error } = await supabase.rpc("advance_saved_workout_planner_rotation", {

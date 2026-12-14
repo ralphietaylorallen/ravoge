@@ -136,6 +136,7 @@ test("every phase library example uses ten distinct catalog exercises and respec
       assert.ok(draft.workout);
       assert.equal(new Set(draft.workout.exercises.map(row => row.libraryExerciseId)).size, 10);
       assert.equal(draft.workout.provenanceAudit, undefined);
+      assert.equal(draft.workout.durationMinutes, duration);
       assert.ok(draft.workout.exercises.every(row => legacy.candidates.some(exercise => exercise.id === row.libraryExerciseId)));
 
       const restricted = await generateIntelligentWorkout({ ...legacy,

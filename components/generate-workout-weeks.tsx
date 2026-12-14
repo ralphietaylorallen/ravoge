@@ -1,27 +1,81 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { shiftLocalDate } from "@/lib/timezone";
 import { GENERATED_WORKOUT_DURATIONS } from "@/lib/planned-workout-duration";
+import { WorkoutBirthYearForm } from "./workout-birth-year-form";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-type Result = { date: string; url?: string; error?: string };
+type PlannedDate = {
+  session_date: string;
+  status: "pending" | "running" | "saved" | "failed";
+  prescription_id: string | null;
+  workout_id: string | null;
+  failure_code: string | null;
+};
+type Batch = { id: string; paused: boolean; workout_plan_dates: PlannedDate[] };
+
+const failures: Record<string, string> = {
+  birth_year: "Confirm the client’s birth year to continue.",
+  intake_review: "Review this client’s updated restrictions to continue.",
+  intake_missing: "Save this client’s intake to continue.",
+  rate_limit: "Wait a minute, then resume this plan.",
+  generation: "Open the date in Plan Workouts for details, then resume this plan.",
+  request_unavailable: "Ravoge couldn’t reach the generator. Resume to retry this date.",
+};
 
 export function GenerateWorkoutWeeks({ clientId, today, firstDate, time, duration, preferredDays }: {
   clientId: string; today: string; firstDate: string; time: string; duration?: 45 | 60; preferredDays: string[];
 }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const [rows, setRows] = useState<Result[]>([]);
-  const stop = useRef(false);
-  const running = useRef(false);
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const endpoint = `/api/coach/clients/${clientId}/workout-batches`;
+  const rows = batch?.workout_plan_dates ?? [];
+  const saved = rows.filter(row => row.status === "saved").length;
+  const incomplete = rows.length > saved;
+  const selectedBatch = batch?.id;
+  const paused = batch?.paused;
 
-  async function generate(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (pending || selectedBatch && (!incomplete || paused)) return;
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const response = await fetch(selectedBatch ? `${endpoint}?batch=${selectedBatch}` : endpoint, { signal: controller.signal });
+        if (response.ok && !controller.signal.aborted) setBatch((await response.json()).batch);
+      } catch { /* Keep the last confirmed progress during a connection interruption. */ }
+    }
+    void refresh();
+    if (!selectedBatch) return () => controller.abort();
+    const timer = window.setInterval(refresh, 2500);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [endpoint, incomplete, paused, pending, selectedBatch]);
+
+  async function update(input: Record<string, unknown>) {
+    if (pending) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+      });
+      const result = await response.json();
+      if (result.batch) setBatch(result.batch);
+      if (!response.ok) setMessage(result.error ?? "The plan could not be updated. Reload to check progress.");
+    } catch {
+      setMessage("Connection interrupted. Reload to check saved progress.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (running.current) return;
     const form = new FormData(event.currentTarget);
     const start = String(form.get("start"));
     const weeks = Number(form.get("weeks"));
@@ -32,56 +86,13 @@ export function GenerateWorkoutWeeks({ clientId, today, firstDate, time, duratio
       setMessage("Choose training days and up to 12 sessions per batch.");
       return;
     }
-    running.current = true;
-    stop.current = false;
-    setPending(true);
-    setRows([]);
-    const endpoint = `/api/coach/clients/${clientId}/workouts/plan`;
-    let paused = false;
-    let finished = 0;
-    try {
-      for (const date of dates) {
-        if (stop.current) break;
-        setMessage(`Preparing workout ${finished + 1} of ${dates.length} · ${date}`);
-        const request = () => fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ date, time: form.get("time"), durationMinutes: Number(form.get("duration")) }),
-          signal: AbortSignal.timeout(65_000),
-        });
-        let response = await request();
-        if (response.status === 429) {
-          setMessage("Waiting to continue the next workout…");
-          for (let elapsed = 0; elapsed < 61 && !stop.current; elapsed++) {
-            await new Promise(resolve => window.setTimeout(resolve, 1000));
-          }
-          if (stop.current) break;
-          response = await request();
-        }
-        const result: { url?: string; error?: string } = await response.json();
-        if (!response.ok || !result.url || !result.url.startsWith(`/coach/clients/${clientId}/`)) {
-          setRows(previous => [...previous, { date, error: result.error || "This date needs individual review." }]);
-          paused = true;
-          break;
-        }
-        setRows(previous => [...previous, { date, url: result.url }]);
-        finished++;
-      }
-      setMessage(paused ? `${finished} saved. Fix the issue below or rerun this batch to resume. Saved drafts reopen in place.`
-        : stop.current ? `Stopped after ${finished} saved workouts. Run the same dates to resume.`
-          : `${finished} workouts saved. Open each to review and assign.`);
-    } catch {
-      setMessage(`The connection stopped after ${finished} saved workouts. Run the same dates to resume safely.`);
-    } finally {
-      setPending(false);
-      running.current = false;
-    }
+    void update({ action: "start", dates, time: form.get("time"), durationMinutes: Number(form.get("duration")) });
   }
 
-  return <details className={workspace.disclosure}>
+  return <details className={workspace.disclosure} open={batch ? true : undefined}>
     <summary>Plan several weeks</summary>
     <form className={styles.form} onSubmit={generate}>
-      <p className={workspace.muted}>Generate up to 12 dated workouts from this client’s training plan. Review and assign the saved drafts when ready.</p>
+      <p className={workspace.muted}>Generate up to 12 dated drafts in the background. Open each draft to review and assign it.</p>
       <fieldset className={workspace.generatorFields} disabled={pending}>
         <label className={styles.field}>Start date<input name="start" type="date" min={today} defaultValue={firstDate < today ? today : firstDate} required /></label>
         <label className={styles.field}>Weeks<select name="weeks" defaultValue="2"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
@@ -92,16 +103,31 @@ export function GenerateWorkoutWeeks({ clientId, today, firstDate, time, duratio
         </select></label>
       </fieldset>
       <fieldset disabled={pending} className={workspace.actionStrip}><legend>Training days</legend>
-        {weekdays.map(day => <label key={day}><input name="day" value={day} type="checkbox" defaultChecked={preferredDays.includes(day)} /> {day.slice(0,3)}</label>)}
+        {weekdays.map(day => <label key={day}><input name="day" type="checkbox" value={day} defaultChecked={preferredDays.includes(day)} /> {day.slice(0,3)}</label>)}
       </fieldset>
-      <div className={workspace.actionStrip}>
-        <button className={workspace.primaryButton} disabled={pending}>{pending ? "Generating…" : "Generate and save drafts"}</button>
-        {pending && <button type="button" className={workspace.secondaryButton} onClick={() => { stop.current = true; setMessage("Stopping after the current workout…"); }}>Stop after this workout</button>}
-      </div>
-      {message && <p role="status">{message}</p>}
-      {rows.length > 0 && <ol>{rows.map(row => <li key={row.date}>
-        {row.date} · {row.url ? <Link href={row.url}>Open workout</Link> : <span>{row.error}</span>}
-      </li>)}</ol>}
+      <button className={workspace.primaryButton} disabled={pending}>{pending ? "Updating plan…" : "Generate and save drafts"}</button>
     </form>
+    {message && <p role="alert">{message}</p>}
+    {batch && <section aria-label="Saved workout plan">
+      <p role="status">{saved} of {rows.length} workouts saved{incomplete ? batch.paused ? " · Paused" : " · Background plan" : " · Ready to review"}</p>
+      {incomplete && <div className={workspace.actionStrip}>
+        <button className={workspace.secondaryButton} type="button" disabled={pending}
+          onClick={() => void update({ action: batch.paused ? "resume" : "pause", batchId: batch.id })}>
+          {batch.paused ? "Resume plan" : "Pause after current workout"}
+        </button>
+        {!batch.paused && <button className={workspace.secondaryButton} type="button" disabled={pending}
+          onClick={() => void update({ action: "resume", batchId: batch.id })}>Resume if interrupted</button>}
+      </div>}
+      <ol>{rows.map(row => <li key={row.session_date}>{row.session_date} · {row.workout_id
+        ? <Link href={`/coach/clients/${clientId}/workouts/${row.workout_id}`}>Open workout</Link>
+        : row.prescription_id ? <Link href={`/coach/clients/${clientId}/prescriptions/${row.prescription_id}?mode=plan`}>Review draft</Link>
+        : row.failure_code ? failures[row.failure_code] ?? "This date needs review."
+        : row.status === "running" ? "Generating" : "Queued"}</li>)}</ol>
+      {rows.some(row => row.failure_code === "birth_year") && <WorkoutBirthYearForm clientId={clientId} />}
+      {rows.some(row => row.failure_code === "intake_missing" || row.failure_code === "intake_review") &&
+        <Link href={coachClientIntakeHref(clientId)}>Open client intake</Link>}
+      {rows.some(row => row.failure_code === "generation") &&
+        <Link href={`/coach/plan-workouts?client=${clientId}&date=${rows.find(row => row.failure_code === "generation")?.session_date}#generate-workout`}>Review the date</Link>}
+    </section>}
   </details>;
 }

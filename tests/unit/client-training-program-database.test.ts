@@ -75,6 +75,8 @@ test("the intake RPC saves a plan and pending tests atomically, while rejecting 
     );
     await assert.rejects(save(baseline), /pullup_strict_reps/);
     await db.exec(migration("20261211160954_client_training_programs"));
+    await db.exec(migration("20261214063014_record_workout_generation_method"));
+    await db.exec(migration("20261214165234_workout_context_and_request_reuse"));
     const result = await save(baseline);
     const persisted = await db.query(
       `select i.custom_fields->'trainingProgram' plan, b.pullup_strict_reps, b.rower_distance_m, b.inbody_status
@@ -105,7 +107,7 @@ test("the intake RPC saves a plan and pending tests atomically, while rejecting 
         exerciseId: row.libraryExerciseId, adaptation: "Adapted to the program.", substitutionReason: "Fills an approved movement slot.", evidenceIds: ["evidence_1"],
       })) },
       evidence: { version: "retrieved-v1", cacheHit: true, sources: [{
-        id: "evidence_1", url: "https://pubmed.ncbi.nlm.nih.gov/41843416/", title: "Reviewed guidance",
+        id: "evidence_1", url: "https://www.cdc.gov/physical-activity-basics/guidelines/adults.html", title: "Reviewed guidance",
         retrievedAt: "2026-10-22", applicability: "Reviewed general training guidance.", recommendations: [], limitations: [],
       }] },
     };

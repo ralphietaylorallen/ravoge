@@ -85,7 +85,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     {bookingId&&preparedBooking&&<p className={styles.notice}>Prepared for <Link href={`/${role}/clients/${clientId}/sessions/${bookingId}`}>{new Date(preparedBooking.starts_at).toLocaleString("en-US",{timeZone:preparedBooking.timezone,dateStyle:"full",timeStyle:"short"})}</Link>. The day-of-session readiness check is still required separately.</p>}
     {prescription.generation_context?.intakeReviewRequired&&<p role="alert">Intake updated. Generate a new workout before assigning.</p>}
     {role === "coach" && !!snapshot?.references.length && <p className={styles.profileMeta}>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>}
-    <PrescriptionReviewForm showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
+    <PrescriptionReviewForm workoutNow={role === "coach" && !slot && !!prescription.generation_context?.workoutNowRequest} showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
       scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
       weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
       duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={savedDraft?.exercises ?? recommendation}

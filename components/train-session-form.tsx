@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { WorkoutBirthYearForm } from "./workout-birth-year-form";
 import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
@@ -27,6 +28,8 @@ export function TrainSessionForm({
   workoutId?: string;
 }) {
   const router = useRouter();
+  const requestId = useRef<string | null>(null);
+  const [needsBirthYear, setNeedsBirthYear] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [manualUrl, setManualUrl] = useState("");
@@ -56,17 +59,20 @@ export function TrainSessionForm({
     setPending(true);
     setMessage("");
     setManualUrl("");
+    setNeedsBirthYear(false);
+    if (quickGeneration) requestId.current ??= crypto.randomUUID();
     try {
       const response = await fetch(`/api/${role}/clients/${clientId}/workouts/generate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           readiness: Array.from({ length: questions.length }, (_, i) => Number(form.get(`readiness-${i + 1}`))),
           painNote: pain, painReviewed: form.get("painReviewed") === "on", intakeReviewed: form.get("intakeReviewed") === "on",
-          bookingId, workoutId, workoutNow: quickGeneration, skipReadiness,
+          bookingId, workoutId, workoutNow: quickGeneration, skipReadiness, requestId: requestId.current,
         }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
+        setNeedsBirthYear(result.needsBirthYear === true);
         if (result.requiresIntakeReview) setReviewRequired(true);
         if (quickGeneration && typeof result.manualUrl === "string" && result.manualUrl.startsWith("/coach/plan-workouts?")) setManualUrl(result.manualUrl);
         setMessage(result.error ?? "Workout could not be opened. Try again.");
@@ -124,5 +130,6 @@ export function TrainSessionForm({
       <p className={workspace.muted}>Complete the client’s first intake before training.</p>
       <Link className={workspace.secondaryButton} href={intakeHref}>Open Client Intake</Link>
     </>}
+    {coach && needsBirthYear && <WorkoutBirthYearForm clientId={clientId} />}
   </section>;
 }
