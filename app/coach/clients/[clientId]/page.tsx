@@ -4,7 +4,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { OperationsTabs } from "@/components/operations-tabs";
-import { CoachCheckin } from "@/components/coach-checkin";
 import { CoachClientActions } from "@/components/coach-client-actions";
 
 import { ProgressChart } from "@/components/progress-chart";
@@ -24,7 +23,7 @@ import type { InjurySpot } from "@/lib/intake-history";
 type WorkoutExercise = { exercise_name: string; id: string; load: number | null; load_unit: string | null; reps: number; sets: number; sort_order: number };
 type WorkoutAssignment = { id: string; scheduled_date: string; scheduled_time: string | null; status: string; title: string; workout_exercises: WorkoutExercise[] };
 type ClientState = { confidence: { overall?: string }; constraint_tags: string[]; current_readiness: number; movement_tolerance: number; recovery_capacity: number; training_experience: number; volume_tolerance: number };
-type IntakeRow = Record<string, unknown> & { primary_goal: string; version: number };
+type IntakeRow = Record<string, unknown> & { created_at: string; primary_goal: string; version: number };
 type DraftPrescription = { id: string; generated_at: string; status: string; title: string };
 
 function level(score: number) {
@@ -62,10 +61,9 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const now = new Date();
   const timezone = organization?.timezone ?? "America/Denver";
   const today = localDateInTimeZone(now, timezone);
-  const [{data:bookings},{data:questions}]=await Promise.all([
-    supabase.from("bookings").select("id,starts_at,ends_at,timezone,status,session_type").eq("organization_id",membership.organization_id).eq("client_user_id",clientId).eq("coach_user_id",userId).eq("status","scheduled").gte("starts_at",localDateStartIso(today, timezone)!).order("starts_at"),
-    supabase.from("organization_preworkout_questions").select("position,question_text,scale_min,scale_max").eq("organization_id",membership.organization_id).order("position"),
-  ]);
+  const { data: bookings } = await supabase.from("bookings").select("id,starts_at,ends_at,timezone,status,session_type")
+    .eq("organization_id", membership.organization_id).eq("client_user_id", clientId).eq("coach_user_id", userId)
+    .eq("status", "scheduled").gte("starts_at", localDateStartIso(today, timezone)!).order("starts_at");
   const latestIntake = (intakeRows?.[0] ?? null) as IntakeRow | null;
   const tab = ["workouts", "progress", "intake", "metrics", "notes"].includes(requestedTab ?? "")
     ? requestedTab!
@@ -101,7 +99,6 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const runningWorkout = assignedWorkouts.find(workout => workout.status === "in_progress");
   const workoutHref = runningWorkout ? `${basePath}/workouts/${runningWorkout.id}?mode=now` :
     `/coach/workout-now?client=${clientId}`;
-  const contexts=[...(bookings??[]).map(booking=>({id:`booking:${booking.id}`,label:`Session · ${new Date(booking.starts_at).toLocaleString("en-US",{timeZone:booking.timezone})}`})),...assignedWorkouts.filter(workout=>["assigned","in_progress"].includes(workout.status)).map(workout=>({id:`workout:${workout.id}`,label:`${workout.title} · ${workout.scheduled_date}`}))];
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coachProfile?.full_name ?? "Coach"} role="coach">
     <Link className={styles.backLink} href="/coach/clients">← My Clients</Link>
     <div className={styles.detailHeader}>
@@ -126,7 +123,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
     {tab === "intake" && <section id="intake-evaluation" className={styles.intakeSection} aria-labelledby="intake-heading">
       <div className={styles.sectionHeading}>
         <div><h3 id="intake-heading">Intake evaluation</h3>
-          {latestIntake && <p className={styles.profileMeta}>New assessment · previous version {latestIntake.version}</p>}
+          {latestIntake && <p className={styles.profileMeta}>Latest intake saved {new Date(latestIntake.created_at).toLocaleString("en-US", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" })} · Version {latestIntake.version}</p>}
         </div>
         <Link href={`${basePath}/book?kind=intake`}>Schedule intake</Link>
       </div>
@@ -138,7 +135,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
             baseline={currentBaseline} inbody={currentInBody}
             inbodyDate={currentInBody ? localDateInTimeZone(currentInBody.measured_at, timezone) : undefined}
             injurySpots={(injuryRows ?? []).map(row => row.details as InjurySpot)}
-            availableDays={availableDays} checkin={<CoachCheckin clientId={clientId} contexts={contexts} questions={questions ?? []} />} />
+            availableDays={availableDays} />
           {baselineRecords.length > 0 && <details className={styles.operationCard}>
             <summary>Previous assessments</summary><BaselineSummary records={baselineRecords} />
           </details>}

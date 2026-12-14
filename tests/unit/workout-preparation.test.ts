@@ -4,7 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import { savedWorkoutPreparation } from "../../lib/workout-preparation.ts";
 
-function generationHarness(initial:Record<string,unknown>, options?: { planned?: boolean; needsSafetyReview?: boolean; error?: { code: string; message: string } }) {
+function generationHarness(initial:Record<string,unknown>, options?: { planned?: boolean; needsSafetyReview?: boolean; needsInitialIntake?: boolean; error?: { code: string; message: string } }) {
  const calls:string[]=[];let providerCalls=0;
  const source=readFileSync(new URL('../../lib/create-workout-draft.ts',import.meta.url),'utf8');
  const exports:Record<string,(args:unknown)=>Promise<Record<string,unknown>>>={};
@@ -15,7 +15,7 @@ function generationHarness(initial:Record<string,unknown>, options?: { planned?:
    return {};
  },exports);
  const supabase={rpc(name:string){calls.push(name);return {abortSignal:async()=> name === "get_workout_generation_readiness"
-   ? {data:{needsSafetyReview:options?.needsSafetyReview},error:null}
+   ? {data:{needsSafetyReview:options?.needsSafetyReview, ready: false, reasons: options?.needsInitialIntake ? ["Complete and save the Client intake and goals first."] : []},error:null}
    : {data:initial,error:options?.error??null}};}};
 
  const schedule = options?.planned ? { plannedFor: { date: "2027-01-12", time: "10:43" } } : { bookingId: 'dd000000-0000-4000-8000-000000000002' };
@@ -29,6 +29,15 @@ test("a missing programming record falls back to the saved-workout planner", asy
  assert.deepEqual(h.calls, ["begin_planned_workout_draft"]);
  const denied = generationHarness({}, { planned: true, error: { code: "42501", message: "Assigned Coach access required" } });
  assert.equal((await denied.run()).canUseSavedWorkout, false);
+});
+test("a client awaiting their first intake can review a starter draft without an AI call", async () => {
+ const h = generationHarness({}, { planned: true, needsInitialIntake: true,
+   error: { code: "P0001", message: '["Complete and save the Client intake and goals first."]' } });
+ assert.deepEqual(await h.run(), {
+   ok: false, status: 409, canUseSavedWorkout: true, needsInitialIntake: true,
+   message: "Save this client’s intake to generate a personalized workout.",
+ });
+ assert.equal(h.providerCalls, 0);
 });
 test("a restriction review points planned and booked generation back to Intake instead of loading a generic workout", async () => {
  for (const planned of [true, false]) {

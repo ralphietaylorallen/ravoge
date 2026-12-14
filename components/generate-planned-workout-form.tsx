@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 import workspace from "./coach-workspace.module.css";
 
-export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, duration = 60, another = false, regenerate = false, workoutNow = false }: {
+export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, today, timezone, duration, another = false, regenerate = false, workoutNow = false }: {
   clients: { id: string; name: string }[]; clientId: string; date: string; time?: string; today: string; timezone: string; duration?: 45 | 60; another?: boolean; regenerate?: boolean; workoutNow?: boolean;
 }) {
   const compact = another || regenerate;
@@ -38,7 +38,7 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
     try {
       const response = await fetch(`/api/coach/clients/${form.get("clientId")}/workouts/plan`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), durationMinutes: another ? undefined : Number(form.get("durationMinutes")), regenerate: !another, anotherSavedWorkout: another, workoutNow }),
+        body: JSON.stringify({ date: form.get("date"), time: form.get("time"), durationMinutes: form.has("durationMinutes") ? Number(form.get("durationMinutes")) : undefined, regenerate: !another, anotherSavedWorkout: another, workoutNow }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
@@ -62,14 +62,14 @@ export function GeneratePlannedWorkoutForm({ clients, clientId, date, time, toda
         <input name="clientId" type="hidden" value={clientId} />
         <input name="date" type="hidden" value={date} />
         <input name="time" type="hidden" value={time ?? ""} />
-        {!another && <input name="durationMinutes" type="hidden" value={duration} />}
+        {(!another || duration) && <input name="durationMinutes" type="hidden" value={duration ?? 60} />}
       </> : <fieldset className={workspace.generatorFields} disabled={pending}>
         <label className={styles.field}>Client<select name="clientId" value={selectedClient} onChange={event => chooseClient(event.currentTarget)} required>
           {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
         </select></label>
         <label className={styles.field}>Date<input name="date" type="date" defaultValue={date < today ? today : date} min={today} required /></label>
         <label className={styles.field}>Time<input name="time" type="time" defaultValue={time} required /></label>
-        <label className={styles.field}>Session length<select name="durationMinutes" defaultValue={duration}>
+        <label className={styles.field}>Session length<select name="durationMinutes" defaultValue={duration ?? 60}>
           <option value={45}>45 minutes</option><option value={60}>60 minutes</option>
         </select></label>
       </fieldset>}
