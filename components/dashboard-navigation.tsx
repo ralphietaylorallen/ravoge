@@ -61,6 +61,13 @@ export function DashboardNavigation({ role, items }: { role: string; items: { hr
     : pathname === href || pathname.startsWith(`${href}/`);
 
   return <nav aria-label={`${role} navigation`} className={role === "coach" ? workspace.navigation : undefined} tabIndex={role === "coach" ? undefined : 0}
+    onFocus={event => {
+      const nav = event.currentTarget;
+      if (role === "owner" && event.target instanceof HTMLAnchorElement && nav.scrollWidth > nav.clientWidth) {
+        // Resizing a scrolled tablet menu can leave focus on a clipped link.
+        event.target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      }
+    }}
     onKeyDown={event => {
       if (event.key === "Escape" && toolsMenu.current?.open) {
         toolsMenu.current.open = false;

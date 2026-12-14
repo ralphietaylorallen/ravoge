@@ -4,7 +4,7 @@ import { Logo } from "./logo";
 import { ReportIcon } from "./report-icons";
 import { ReportPrintButton } from "./report-print-button";
 import { RecoveryLog } from "./client-log-forms";
-import { isCoachCompletionScore,cardioSummary,displayNumber,effortSummary,exerciseVolume,factualRecap,personalComparisons,recordedStatus,reportTargetSummary,sessionVolume,workingSets,type ReportExercise,type ReportSet } from "@/lib/session-report";
+import { isWorkoutCompletionScore,cardioSummary,displayNumber,effortSummary,exerciseVolume,factualRecap,personalComparisons,recordedStatus,reportTargetSummary,sessionVolume,workingSets,type ReportExercise,type ReportSet } from "@/lib/session-report";
 import type { SessionReportData } from "@/lib/session-report-data";
 import { loadLabel } from "@/lib/weight-units";
 import { formatZonedDateTime,localDateInTimeZone,shiftLocalDate } from "@/lib/timezone";
@@ -33,7 +33,7 @@ function ActualSet({exercise,set,timezone}:{exercise:ReportExercise;set:ReportSe
 export function SessionReport({data,role}:{data:SessionReportData;role:"client"|"coach"|"owner"}) {
  const { source: facts, score } = data;
  const w = facts.workout;
- const completionScore = isCoachCompletionScore(score.version);
+ const completionScore = isWorkoutCompletionScore(score.version);
  const saved = score.components.completion;
  const working = completionScore
    ? { total: saved.eligibleSets, complete: saved.complete, modified: saved.modified, missed: saved.missed,
@@ -57,7 +57,7 @@ export function SessionReport({data,role}:{data:SessionReportData;role:"client"|
    <div className={styles.ring}><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/>{value!==null&&<circle className={styles.arc} cx="60" cy="60" r="52" pathLength="100" strokeDasharray={`${value} ${100-value}`}/>}</svg>
     <div className={styles.ringText}><strong>{value ?? "—"}</strong>{value !== null && <span>/100</span>}<small>{completionScore ? "Workout completion score" : "Session execution score"}</small></div></div>
    <div className={styles.scoreMessage}><h2>{value !== null ? "Session recorded" : completionScore ? "Workout saved" : "Score pending"}</h2>
-    <p className={styles.muted}>{completionScore ? score.reason : value === null ? "Your workout results are saved. Scoring awaits approved rules and complete inputs." : score.reason}</p>
+    <p className={styles.muted}>{completionScore ? score.reason : value === null ? "Your workout results are saved. No numeric score is available for this report." : score.reason}</p>
     <details className={styles.scoreDetails}><summary>About this score</summary>
      {completionScore ? <p>{saved.complete} of {saved.eligibleSets} planned working sets completed as prescribed. {saved.recordedSets} sets recorded.</p> : <>
       <p>Completion 50% · recorded effort 30% · comparable personal performance 20%. Initial maximum is 99.</p>
@@ -81,6 +81,6 @@ export function SessionReport({data,role}:{data:SessionReportData;role:"client"|
   <h2 className={styles.sectionTitle}>Your next steps</h2><section className={`${styles.card} ${styles.exercise}`}><ReportIcon kind="supplements" className={styles.icon}/><div className={styles.note}><h3>Optional supplement guidance</h3><p>No reviewed supplement recommendation is saved with this session.</p><p className={styles.hint}>Supplements are optional and do not affect your score. No dose is inferred from your workout.</p></div></section>
   <h2 className={styles.sectionTitle}>Recovery</h2>{role==="client"?(data.recoveryUnavailable?<p className={styles.message} role="alert">Recovery could not be loaded. Refresh before adding or editing an entry.</p>:<RecoveryLog date={date} workoutId={w.id} entries={data.recovery} timezone={facts.timezone} newIds={{sauna:randomUUID(),cold_plunge:randomUUID()}}/>):<section className={`${styles.card} ${styles.note}`} aria-label="Workout recovery"><h3>Recorded recovery</h3>{data.recoveryUnavailable?<p role="alert">Recovery could not be loaded.</p>:data.recovery.length?data.recovery.map(r=><p key={r.id}>{recoverySummary(r)} · {r.log_date}{r.occurred_at?` · ${formatZonedDateTime(r.occurred_at,facts.timezone)}`:" · time not recorded"}{r.felt_after?` · Reported: ${r.felt_after}`:""}{r.notes?` · ${r.notes}`:""}</p>):<p className={styles.muted}>Not recorded</p>}<p className={styles.hint}>Recovery is optional and never increases the score.</p></section>}
   <section className={`${styles.card} ${styles.note}`}><h3>{week?`Week of ${week.start}`:"Weekly consistency"}</h3>{week?<><p>{week.completed.length} workouts completed · {attended} of {weekBookings.length} non-cancelled booked sessions marked attended</p><p className={styles.hint}>Workout completion and booked attendance are separate records; they are not assumed to be the same session.</p><ol className={styles.days}>{Array.from({length:7},(_,i)=>{const d=shiftLocalDate(week.start,i)!;return <li key={d}><span className={styles.dayMarker} data-complete={completedDays.has(d)}>{completedDays.has(d)?"✓":"—"}</span><time dateTime={d}>{new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US",{weekday:"short",timeZone:"UTC"})}</time></li>;})}</ol></>:<p className={styles.muted}>Scheduled/completed weekly records could not be loaded.</p>}</section>
-  <div className={styles.actions}><Link href={`${profilePath}#workout-history`} className={styles.primary}>Done</Link><Link href={bookPath} className={styles.primary}><ReportIcon kind="calendar" className={styles.icon}/>Book next session</Link><ReportPrintButton/></div>
+  <div className={styles.actions}><Link href={`${profilePath}#workout-history`} className={styles.primary}>Back to workout history</Link><Link href={bookPath} className={styles.primary}><ReportIcon kind="calendar" className={styles.icon}/>Book next session</Link><ReportPrintButton/></div>
  </article>;
 }

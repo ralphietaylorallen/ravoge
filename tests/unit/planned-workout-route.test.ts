@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { isGeneratedWorkoutDuration } from "../../lib/planned-workout-duration.ts";
 import { validLocalDate } from "../../lib/coach-availability.ts";
 
 const clientId = "fe000000-0000-4000-8000-000000000003";
@@ -18,6 +19,7 @@ function harness({ role = "coach", workoutId, generationFailure, rotationDenied 
     "next/server": { NextResponse: { json: (body: unknown, options: { status: number }) => Response.json(body, options) } },
     "@/lib/auth": { getVerifiedUser: async () => ({ supabase, userId: "coach" }), getActiveMembership: async () => ({ role, organization_id: "gym" }) },
     "@/lib/coach-availability": { validLocalDate },
+    "@/lib/planned-workout-duration": { isGeneratedWorkoutDuration },
     "@/lib/create-workout-draft": { async createGeneratedWorkoutDraft(args: unknown) {
       calls.push({ name: "generate", args: [args] });
       if (generationFailure) return { ok: false, message: "Generation failed", ...generationFailure };
@@ -108,4 +110,14 @@ test("Plan rejects other roles, foreign origins and invalid dates or times befor
     assert.equal((await h.run(body)).status, 400);
     assert.equal(h.calls.length, 0);
   }
+});
+
+test("a planned replacement carries the exact draft the coach reviewed", async () => {
+  const h = harness();
+  const slot = { date: "2027-01-05", time: "09:30", durationMinutes: 45 };
+  const replaceDraftId = "fe000000-0000-4000-8000-000000000004";
+  assert.equal((await h.run(slot)).status, 201);
+  assert.equal((await h.run({ ...slot, replaceDraftId })).status, 201);
+  assert.equal((await h.run({ ...slot, replaceDraftId: "invalid" })).status, 400);
+  assert.deepEqual(h.calls.map(call => (call.args[0] as { replaceDraftId?: string }).replaceDraftId), [undefined, replaceDraftId]);
 });

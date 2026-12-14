@@ -71,7 +71,7 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
   const retryHref = bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}` : `/${role}/workout-now?client=${clientId}`;
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coach?.full_name ?? "Coach"} role={role}>
     <Link className={styles.backLink} href={returnToPlan ? planHref : bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}${preparing ? "?mode=prepare" : ""}` : `/${role}/clients/${clientId}`}>{returnToPlan ? "← Back to Plan" : bookingId ? "← Back to session" : `← Back to ${client.full_name}`}</Link>
-    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Prepare workout</h2></div><p>{returnToPlan ? "Review and adjust the exercises, then save the workout to this client’s calendar." : "Edit and Save Draft to prepare ahead. Assign when the workout is ready for the Client."}</p></div>
+    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Review generated workout</h2></div><p>Review the exercises and confirm any starting loads before assigning this workout.</p></div>
     {programSession && <div className={styles.notice}>
       <p>{typeof programSession.phaseName === "string" ? programSession.phaseName : `Phase ${programSession.phase}`} · Week {programSession.week} · Session {programSession.day} · {programSession.emphasis}</p>
       {typeof programSession.decision?.reason === "string" && <p>{programSession.decision.reason}</p>}
@@ -106,12 +106,12 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
         {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment weights are unconfirmed. Confirm any starting load marked for review before assigning.</p>}</>}
     </section>
     </details>
-    {role === "coach" && (bookingId || !plannedDate) && <PrepareSessionWorkout clientId={clientId} bookingId={bookingId} regenerate />}
+    {role === "coach" && (bookingId || !plannedDate) && <PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} />}
     {role === "coach" && plannedDate && plannedTime && !bookingId && <GeneratePlannedWorkoutForm
       clients={[{ id: clientId, name: client.full_name }]} clientId={clientId} date={plannedDate} time={plannedTime.slice(0, 5)}
       today={localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
-      timezone={organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE} duration={scheduledDuration === 45 ? 45 : 60} regenerate />}
-    <PrescriptionReviewForm showProgramBlocks={!!programSession} automaticTitle={role === "coach"} returnToPlan={returnToPlan} returnToSession={role === "coach" && preparing && !!bookingId && !returnToPlan}
+      timezone={organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE} duration={scheduledDuration === 45 || scheduledDuration === 60 ? scheduledDuration : undefined} replaceDraftId={prescriptionId} />}
+    <PrescriptionReviewForm showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
       scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
       weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
       duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={savedDraft?.exercises ?? recommendation}

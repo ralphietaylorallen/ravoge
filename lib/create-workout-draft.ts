@@ -24,7 +24,7 @@ export async function createGeneratedWorkoutDraft({
   dayOfSession = false,
   organizationId,
   plannedFor,
-  regenerate = false,
+  replaceDraftId,
   requireGymProgramming = false,
   sessionDate,
   supabase,
@@ -35,7 +35,7 @@ export async function createGeneratedWorkoutDraft({
   dayOfSession?: boolean;
   organizationId: string;
   plannedFor?: { date: string; time: string; durationMinutes?: 45 | 60 };
-  regenerate?: boolean;
+  replaceDraftId?: string;
   requireGymProgramming?: boolean;
   sessionDate?: string;
   supabase: SupabaseClient;
@@ -60,7 +60,7 @@ export async function createGeneratedWorkoutDraft({
   let replacement = false;
   if (scheduled && initial.data?.busy) return {ok:false,status:409,message:"This workout is still being prepared. Reopen the plan in a moment."};
   if (scheduled && !error && initial.data?.reused && typeof data === "string") {
-    if (!regenerate) return { ok: true, prescriptionId: data, generationIssue: "", reused: true };
+    if (data !== replaceDraftId) return { ok: true, prescriptionId: data, generationIssue: "", reused: true };
     const pending = await supabase.rpc("begin_workout_draft_replacement", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     if (pending.data?.busy) return { ok: false, status: 409, message: "A new draft is already being prepared. Try again in a moment." };
     data = pending.data?.prescriptionId;
@@ -81,9 +81,11 @@ export async function createGeneratedWorkoutDraft({
           message: "Save this client’s intake to generate a personalized workout." };
       }
     }
-    return { ok: false, status: 409,
+    return { ok: false, status: error?.code === "42501" ? 403 : 409,
       canUseSavedWorkout: error?.code !== "42501" && (error?.code === "P0002" || isUnavailableProgramming(error?.message)),
-      message: "The personalized draft could not be created for this selection.",
+      message: error?.code === "42501" ? "Choose a client assigned to you."
+        : isUnavailableProgramming(error?.message) ? "Ravoge couldn't find enough compatible exercises. Review this client’s restrictions and the available gym equipment."
+        : "Ravoge couldn't start this draft. Reload the client’s plan and try again.",
     };
   }
 

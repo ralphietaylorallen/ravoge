@@ -18,6 +18,7 @@ import { WorkoutGenerationStatus } from "@/components/workout-generation-status"
 import { IntakeForm } from "@/components/intake-form";
 import { requireRole } from "@/lib/auth";
 import { getProfileImageUrl } from "@/lib/profile-images";
+import workspace from "@/components/coach-workspace.module.css";
 import type { InjurySpot } from "@/lib/intake-history";
 
 type WorkoutExercise = { exercise_name: string; id: string; load: number | null; load_unit: string | null; reps: number; sets: number; sort_order: number };
@@ -37,9 +38,9 @@ const noticeMessages: Record<string, string> = {
   "prescription-unavailable": "A recommendation could not be generated. Complete the intake and confirm at least three safe exercises are supported by available gym equipment.",
 };
 
-export default async function CoachClientPage({ params, searchParams }: { params: Promise<{ clientId: string }>; searchParams: Promise<{ notice?: string; tab?: string }> }) {
+export default async function CoachClientPage({ params, searchParams }: { params: Promise<{ clientId: string }>; searchParams: Promise<{ notice?: string; tab?: string; saved?: string }> }) {
   const { clientId } = await params;
-  const { notice, tab: requestedTab } = await searchParams;
+  const { notice, tab: requestedTab, saved } = await searchParams;
 
   const { membership, supabase, userId } = await requireRole("coach");
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) notFound();
@@ -75,6 +76,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
       ? supabase.rpc("get_workout_generation_readiness", { target_client_user_id: clientId }).abortSignal(AbortSignal.timeout(5000))
       : null,
   ]);
+  const savedIntake = saved ? intakeRows?.find(intake => intake.id === saved) : undefined;
   const intakeUnavailable = intakeError || baselineError || inbodyError || injuryError || hoursError;
   const intakeReviewId = readiness?.data?.needsSafetyReview === true && readiness.data.intakeId === latestIntake?.id
     ? String(readiness.data.intakeId) : null;
@@ -127,11 +129,18 @@ export default async function CoachClientPage({ params, searchParams }: { params
         </div>
         <Link href={`${basePath}/book?kind=intake`}>Schedule intake</Link>
       </div>
+      {savedIntake && <p className={styles.notice} role="status">
+        Intake saved · Version {savedIntake.version}{savedIntake.id !== latestIntake?.id ? " · A newer assessment is also available." : ""}
+      </p>}
+      {latestIntake && readiness?.data?.needsSafetyReview === false && <div className={workspace.actionStrip}>
+        <Link className={workspace.primaryButton} href={`/coach/plan-workouts?client=${clientId}#generate-workout`}>Generate Workout</Link>
+        <Link className={workspace.secondaryButton} href={`${basePath}?tab=workouts`}>View training plan</Link>
+      </div>}
       {intakeUnavailable ? <p role="alert">The saved intake, measurements, or gym hours couldn’t be loaded. Reload before editing this intake.</p>
         : <>
           {readiness?.error && <p role="alert">Training review status couldn’t be loaded. Reload to check it.</p>}
           {intakeReviewId && <WorkoutGenerationStatus clientId={clientId} intakeId={intakeReviewId} />}
-          <IntakeForm clientId={clientId} defaults={(latestIntake ?? {}) as never}
+          <IntakeForm key={String(latestIntake?.id ?? "new")} clientId={clientId} defaults={(latestIntake ?? {}) as never}
             baseline={currentBaseline} inbody={currentInBody}
             inbodyDate={currentInBody ? localDateInTimeZone(currentInBody.measured_at, timezone) : undefined}
             injurySpots={(injuryRows ?? []).map(row => row.details as InjurySpot)}
