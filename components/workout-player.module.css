@@ -41,31 +41,54 @@
 }
 
 .exercisePane { display: grid; gap: .9rem; min-width: 0; }
-.exercisePane[hidden] { display: none; }
-.focused { gap: .8rem; }
-.focused .header { padding: clamp(1rem, 3vw, 1.5rem); gap: .45rem; }
-.focused .header > h2 { font-size: clamp(1.4rem, 4vw, 2rem); }
-.focused :is(p, h3) { margin: 0; }
-.workoutNavigation {
-  position: sticky;
-  top: .4rem;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .4rem;
-  padding: .45rem;
-  border: 1px solid var(--ui-divider, #cbd2cf);
+.coachPlayer { gap: .85rem; max-width: none; margin: 0; }
+.coachPlayer :is(p, h3) { margin: 0; }
+.coachPlayer summary:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 3px; border-radius: 4px; }
+.coachPlayer > form > button.primary { width: 100%; min-height: 56px; }
+.sectionExercises { margin-top: .45rem; }
+.coachExercise { border-top: 1px solid var(--ui-divider); scroll-margin-top: 4.5rem; }
+.coachExercise > summary, .coachTimer > summary {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 48px;
+  cursor: pointer;
+  list-style: none;
+}
+.coachExercise > summary { padding-block: .65rem; }
+.coachExercise > summary > span:first-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.coachExercise > summary small { display: block; color: var(--ui-muted); font-size: .8rem; line-height: 1.4; }
+.coachExercise > summary > small { flex-shrink: 0; }
+.coachExercise > summary strong, .coachExercise > summary > small { font-weight: 650; }
+.coachExercise > summary { scroll-margin-top: 4.5rem; }
+.coachExercise > summary span small { margin-top: .2rem; font-weight: 400; }
+.coachExercise > summary::-webkit-details-marker, .coachTimer > summary::-webkit-details-marker { display: none; }
+.coachExercise[open] > summary .chevron, .coachTimer[open] > summary .chevron { transform: rotate(180deg); }
+.chevron { flex: 0 0 auto; }
+.exerciseBody { display: grid; gap: .65rem; padding-bottom: .8rem; }
+.exerciseSteps { display: flex; gap: .5rem; flex-wrap: wrap; }
+.exerciseSteps:empty { display: none; }
+.coachPlayer .exerciseSteps button { padding-inline: .65rem; }
+.exerciseSteps button:last-child { margin-inline-start: auto; }
+
+.coachTimer {
+  padding-inline: 1rem;
+  border: 1px solid var(--ui-divider);
   border-radius: 12px;
   background: var(--ui-input, #161713);
 }
-.player .workoutNavigation button { padding: .55rem .25rem; min-width: 0; line-height: 1.2; }
-.player .workoutNavigation button:last-child:not(:disabled) { font-weight: 750; border-color: var(--ui-gold, #b49b70); }
-.overviewList { display: grid; gap: .35rem; list-style: none; margin: 0; padding: 0; }
-.overviewList li { min-width: 0; }
-.overviewList button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .65rem; text-align: left; }
-.overviewList button[aria-current] { border-color: var(--ui-gold, #b49b70); }
-.overviewList small { display: block; margin-top: .15rem; color: var(--ui-muted, #626462); }
-.overviewList strong { display: block; overflow-wrap: anywhere; }
+.coachTimer:not([open]) { position: sticky; top: .5rem; z-index: 2; }
+.coachTimer > summary .chevron { margin-inline-start: auto; }
+.coachTimer [role="timer"] { color: var(--ui-gold); font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.coachTimer [role="status"] { font-size: .82rem; }
+.coachTimer form { display: grid; gap: .6rem; padding-block: .15rem .75rem; }
+.coachPlayer .coachTimer button { min-height: 44px; padding: .45rem .65rem; }
+.coachPlayer .coachTimer button[aria-pressed="true"] { background: var(--ui-gold); color: #100d07; border-color: var(--ui-gold); }
+.timerSetup { display: flex; align-items: end; gap: .5rem; flex-wrap: wrap; }
+.timerSetup label { width: 4.4rem; }
+.timerSetup .actions { flex: 0 1 auto; }
+.timerSetup button { white-space: nowrap; }
+.coachPlayer .timerSetup input { min-height: 44px; padding: .45rem .55rem; }
 .sessionActions, .coachCues { border-block-start: 1px solid var(--ui-divider, #cbd2cf); padding-top: .45rem; }
 .sessionActions > summary, .coachCues > summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
 .sessionActions[open] > :not(summary) { margin-inline-end: .75rem; }
@@ -81,13 +104,10 @@
 .setComplete { color: var(--ui-gold); font-weight: 700; }
 .setModified { color: var(--ui-muted); font-weight: 700; }
 .setSync { font-size: .85rem; color: var(--ui-muted); }
-.overviewBlock { border-radius: 9px; border: 1px solid var(--ui-divider); padding-inline: .55rem; }
-.overviewBlock summary { min-height: 44px; align-content: center; cursor: pointer; }
-.overviewBlock[open] { padding-bottom: .55rem; }
 @media (max-width: 480px) {
+  .coachSetLine .actions > button { flex: 0 0 auto; }
+}
+@media (max-width: 360px) {
   .coachSetLine { grid-template-columns: minmax(3rem,auto) minmax(0,1fr); }
   .coachSetLine .actions { grid-column: 1 / -1; }
 }
-
-.coachNavigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.player .nextCoachExercise { width: 100%; min-height: 56px; font-size: 1.1rem; }

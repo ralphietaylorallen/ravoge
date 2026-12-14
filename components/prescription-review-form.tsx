@@ -15,6 +15,7 @@ import { WorkoutProtocolFields } from "./workout-protocol-fields";
 import { roundedPercentageLoad, type WeightCapability } from "@/lib/equipment-weights";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { useDemo } from "./demo-context";
+import { WorkoutSection } from "./workout-section";
 
 export type RecommendationExercise = {
   libraryExerciseId: string;
@@ -199,9 +200,8 @@ export function PrescriptionReviewForm({
       {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
       {catalogPreview ? <>
         <div className={workspace.previewBlocks}>
-          {rowsBySection.map(([label, section]) => <details className={workspace.previewBlock} key={label}>
-            <summary><span>{label}<small>{section.length} {section.length === 1 ? "exercise" : "exercises"} · {Math.ceil(estimateWorkoutSeconds(section) / 60)} min</small></span>
-              <span aria-hidden="true">⌄</span></summary>
+          {rowsBySection.map(([label, section]) => <WorkoutSection key={label} label={label} count={section.length}
+            minutes={Math.ceil(estimateWorkoutSeconds(section) / 60)}>
             <ul>{section.map(row => <li key={row.rowId}>
               <div><strong>{row.name}</strong>
                 <small>{protocolTarget(row.sets, row.reps, row.protocol, false)}{row.restSeconds ? ` · ${row.restSeconds}s rest` : ""}</small>
@@ -221,7 +221,7 @@ export function PrescriptionReviewForm({
                 </select>
               </label>}
             </li>)}</ul>
-          </details>)}
+          </WorkoutSection>)}
         </div>
         {swapPending && <p role="status">Checking the replacement and starting load…</p>}
         {swapError && <p className={workspace.buildError} role="alert">{swapError}</p>}

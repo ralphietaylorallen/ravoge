@@ -246,13 +246,13 @@
 
 .previewBlocks { display: grid; gap: .65rem; }
 .previewBlock, .previewEquipment { padding: .7rem 1rem; border: 1px solid var(--ui-divider); border-radius: 12px; background: var(--ui-input); }
-.previewBlock summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 45px; list-style: none; cursor: pointer; font-size: 1.15rem; font-weight: 750; }
-.previewBlock summary::-webkit-details-marker { display: none; }
-.previewBlock[open] summary > span:last-child { transform: rotate(180deg); }
-.previewBlock small { display: block; margin-top: .2rem; color: var(--ui-muted); font-size: .85rem; font-weight: 400; }
-.previewBlock ul { list-style: none; padding: 0; margin: .5rem 0 0; }
-.previewBlock li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .65rem; padding-block: .65rem; border-top: 1px solid var(--ui-divider); }
-.previewBlock li > label { grid-column: 1 / -1; }
+.previewBlock > summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 45px; list-style: none; cursor: pointer; font-size: 1.15rem; font-weight: 750; }
+.previewBlock > summary::-webkit-details-marker { display: none; }
+.previewBlock[open] > summary > span:last-child { transform: rotate(180deg); }
+.previewBlock > summary small, .previewBlock > ul > li small { display: block; margin-top: .2rem; color: var(--ui-muted); font-size: .85rem; font-weight: 400; }
+.previewBlock > ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+.previewBlock > ul > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .65rem; padding-block: .65rem; border-top: 1px solid var(--ui-divider); }
+.previewBlock > ul > li > label { grid-column: 1 / -1; }
 .previewEquipment h3, .previewEquipment p { margin: 0; }
 .previewEquipment p { font-weight: 650; margin-top: .25rem; }
 

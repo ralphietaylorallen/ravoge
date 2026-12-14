@@ -4,14 +4,17 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { playerSessionAction, playerSetAction } from "@/app/client/workout-player-actions";
-import { orderedPlayerSets, protocolTarget, workoutSections, workoutSectionLabel, type WorkoutProtocol } from "@/lib/workout-protocol";
+import { estimateWorkoutSeconds, orderedPlayerSets, protocolTarget, workoutSections, workoutSectionLabel, type WorkoutProtocol } from "@/lib/workout-protocol";
 import { loadInPounds, loadLabel, poundsInText } from "@/lib/weight-units";
 import styles from "./workout-player.module.css";
+import workspace from "./coach-workspace.module.css";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { programBlockLabel } from "@/lib/client-training-program";
 import { useDemo } from "./demo-context";
 import { CancelActiveWorkout } from "./cancel-active-workout";
 import { WorkoutAddSet } from "./workout-add-set";
+import { CoachWorkoutTimer } from "./coach-workout-timer";
+import { WorkoutSection } from "./workout-section";
 
 type PlayerSet = { id: string; set_number: number; coach_added?: boolean; prescribed_reps?: number; prescribed_load?: number | null; prescribed_load_unit?: string | null; actual_reps: number | null; actual_load: number | null; actual_load_unit: string | null; actual_work_seconds: number | null; actual_distance: number | null; actual_rpe: number | null; client_result: string | null; completed_at: string | null; pain_reported: boolean; failure_notes: string | null; performed_library_exercise_id?: string | null };
 export type PlayerExercise = { id: string; exercise_name: string; sets: number; reps: number; load: number | null; load_unit?: string | null; load_prescription?: LoadPrescription | null; rest_seconds: number | null; notes: string | null; prescription_details: WorkoutProtocol | null; workout_sets: PlayerSet[]; exercise_library: { coach_cue: string | null; equipment_requirements: string[] } | null };
@@ -136,7 +139,7 @@ function CoachLoggedSet({ exercise, set, workoutId, substitutions, onSave, onSyn
     void save(form,"complete");
   }
 
-  return <li className={styles.coachSet}>
+  return <li className={styles.coachSet} id={`player-set-${set.id}`}>
     <div className={styles.coachSetLine}>
       <strong>{label}</strong>
       <span>{summary}{loadSummary && <small>{loadSummary}</small>}</span>
@@ -187,100 +190,130 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
   const locked = ["completed", "cancelled"].includes(status);
   const coach = role === "coach" && !demo;
   const preview = coach && status === "assigned";
-  const [overview, setOverview] = useState(false);
-  const [selection, setSelection] = useState<string | null>(null);
+  const [selection, setSelection] = useState<string | null>();
+  const [sectionOverrides, setSectionOverrides] = useState<Record<string, boolean>>({});
   const [savingSets, setSavingSets] = useState<string[]>([]);
-  const exercisePanel = useRef<HTMLHeadingElement>(null);
   const recordedIds = new Set(exercises.flatMap(e => e.workout_sets.filter(s => s.completed_at).map(s => s.id)));
   const next = orderedPlayerSets(exercises).find(({ set }) => !recordedIds.has(set.id));
-  const focused = coach && !locked;
-  const selectedId = selection ?? next?.exercise.id;
-  const selectedIndex = exercises.findIndex(exercise => exercise.id === selectedId);
-  const activeIndex = selectedIndex >= 0 ? selectedIndex
-    : status === "in_progress" && recorded > 0 ? Math.max(0, exercises.length - 1) : 0;
-  const current = exercises[activeIndex];
-  const visible = focused && current ? [current] : exercises;
+  const coachLayout = coach && !locked;
+  const activeId = selection === undefined ? (next?.exercise ?? exercises.at(-1))?.id : selection;
+  const activeExercise = exercises.find(exercise => exercise.id === activeId);
+  const activeSection = activeExercise && workoutSectionLabel(activeExercise.prescription_details);
+
   function showExercise(index: number) {
     const exercise = exercises[index];
     if (!exercise) return;
     setSelection(exercise.id);
-    setOverview(false);
-    requestAnimationFrame(() => exercisePanel.current?.focus({ preventScroll: true }));
+    setSectionOverrides(current => ({ ...current, [workoutSectionLabel(exercise.prescription_details)]: true }));
+    requestAnimationFrame(() => document.getElementById(`exercise-summary-${exercise.id}`)?.focus());
   }
 
-  return <section className={`${styles.player} ${focused ? styles.focused : ""}`} data-workout-status={status} aria-label="Ravoge workout player"><header className={styles.header}>
-    {focused ? <><h2>{clientName ? `${clientName}’s workout` : title}</h2>{preview && <p>{title}{duration ? ` · ${duration} min` : ""}</p>}</>
-      : <><span>RAVOGE · TRAIN WITH INTENT</span><p className={styles.title}>{title}</p><p>{goal ?? "Coach-approved training"} · {duration ? `About ${duration} minutes` : "Follow your Coach’s timing"}</p></>}
-    {!preview && (focused ? <p aria-live="polite">{recorded} / {plannedSets.length} sets recorded</p>
-      : <><label>Workout progress<progress max={Math.max(1, plannedSets.length)} value={recorded}/></label><p>{recorded} / {plannedSets.length} planned sets recorded</p></>)}
-    {(status === "assigned") && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{pending ? "Starting…" : "Start workout"}</button></form>}
-    {preview && state.message && <p role="status">{state.message}</p>}
-    {!focused && status === "in_progress" && <a className={styles.next} href="#save-training">Finish workout</a>}
-    {!focused && !preview && !locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
-  </header>
-    {focused && current && <nav className={`${styles.workoutNavigation} ${styles.coachNavigation}`} aria-label="Workout exercises">
-      <button type="button" disabled={activeIndex === 0} onClick={() => showExercise(activeIndex - 1)}>Previous</button>
-      <button type="button" aria-expanded={overview} aria-controls="workout-overview" onClick={() => setOverview(!overview)}>
-        {overview ? "Hide overview" : "Overview"}
-      </button>
-    </nav>}
-    {focused && overview && <section id="workout-overview" className={styles.block} aria-label="Workout overview">
-      <h3>Workout overview</h3>
-      {workoutSections(exercises, row => row.prescription_details).map(([label, rows]) => <details className={styles.overviewBlock} key={label}>
-        <summary>{label} · {rows.length} {rows.length === 1 ? "exercise" : "exercises"}</summary>
-        <ol className={styles.overviewList}>{rows.map(exercise => {
-          const index = exercises.indexOf(exercise);
-          return <li key={exercise.id}><button type="button" aria-current={activeIndex === index ? "step" : undefined} onClick={() => showExercise(index)}>
-            <span><strong>{exercise.exercise_name}</strong><small>{protocolTarget(exercise.sets, exercise.reps, exercise.prescription_details, false)}</small></span>
-            <span>{exercise.workout_sets.length > 0 && exercise.workout_sets.every(set => set.completed_at) ? "Done" : activeIndex === index ? "Current" : index + 1}</span>
-          </button></li>;
-        })}</ol>
-      </details>)}
-    </section>}
-    <div className={styles.exercisePane} hidden={focused && overview}>
-    {!focused && <h3>Exercises</h3>}
-    {visible.map((exercise, visibleIndex) => {
-      const index = focused ? activeIndex : visibleIndex;
-      const p = exercise.prescription_details;
-      const nextProtocol = exercises[index + 1]?.prescription_details;
-      const superset = p?.format === "superset";
-      const supersetContinues = superset && nextProtocol?.format === p.format && nextProtocol.block === p.block && nextProtocol.group === p.group;
-      const options = substitutions.filter(s => p?.substitutionIds.includes(s.id));
-      return <article id={`player-exercise-${index}`} key={exercise.id} className={styles.block}>
-        <div className={styles.blockHeading}><span>{focused ? `Exercise ${index + 1} of ${exercises.length}` : String(index + 1).padStart(2, "0")} · {(coach ? workoutSectionLabel(p) : programBlockLabel(p)) ?? "Training"}</span>{p?.format && p.format !== "straight" && <span>{p.format}{p.group ? ` · ${p.group}` : ""}</span>}</div>
-        <h3 ref={focused ? exercisePanel : undefined} tabIndex={focused ? -1 : undefined}>{exercise.exercise_name}</h3>
-        <p className={styles.target}>{protocolTarget(exercise.sets, exercise.reps, p, role === "client")}{exercise.load !== null
-          ? ` · ${exercise.load_prescription ? startingLoadLabel(exercise.load, exercise.load_prescription) : loadLabel(exercise.load, exercise.load_unit)}` : ""}</p>
-        {exercise.load_prescription?.calibrationRequired && exercise.load === null && <p>Choose a load on the first set.</p>}
-        {exercise.load_prescription?.bandResistance && <p>Band: {exercise.load_prescription.bandResistance}</p>}
-        {exercise.load_prescription?.coachReviewRequired && <p role="status">Review the client’s last session before increasing the load.</p>}
-        {p?.format === "emom" && <p>Begin this station every {p.intervalSeconds}s slot. Rest for the remainder; keep the shared group order.</p>}
-        {p?.format === "amrap" && <p>{p.blockDurationSeconds}s for this entire group. Repeat its movements at controlled effort; no fixed number of rounds is prescribed.</p>}
-        {["circuit", "superset", "stations", "rounds"].includes(p?.format ?? "") && <p>Complete the group in the Coach’s listed order, then repeat for the prescribed rounds.</p>}
-        {(exercise.exercise_library?.coach_cue || exercise.notes) && <details className={styles.coachCues}><summary>Exercise cues</summary>
-          {exercise.exercise_library?.coach_cue && <p>{exercise.exercise_library.coach_cue}</p>}
-          {exercise.notes && <p>{poundsInText(exercise.notes)}</p>}
-        </details>}{supersetContinues ? <p>Continue straight to {exercises[index + 1].exercise_name}.</p>
-          : <p>{superset ? "Rest after round" : "Rest"}: {exercise.rest_seconds ?? 0}s as prescribed.</p>}
-        {!preview && <><WorkoutTimer work={p?.format === "amrap" ? p.blockDurationSeconds ?? 0 : p?.format === "emom" ? p.workSeconds ?? p.intervalSeconds ?? 0 : p?.workSeconds ?? 0} rest={p?.format === "emom" ? p.workSeconds ? Math.max(0, (p.intervalSeconds ?? 0) - p.workSeconds) : 0 : exercise.rest_seconds ?? 0} workLabel={p?.format === "emom" && p.measurement !== "time" ? "Slot" : "Work"}/>
-        {coach ? <ul className={styles.coachSets}>{[...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number)
-          .map(set => <CoachLoggedSet key={set.id} set={set} exercise={exercise} workoutId={workoutId} substitutions={options}
-            onSave={() => setSelection(exercise.id)}
-            onSync={(id, saving) => setSavingSets(current => saving ? [...current, id] : current.filter(previous => previous !== id))} />)}
-        </ul> : [...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number).map(set => <PlayerSetForm key={set.id} set={set} exercise={exercise} workoutId={workoutId} locked={locked} expanded={!locked && (next?.exercise.id === exercise.id ? next.set.id === set.id
-          : focused && exercise.workout_sets.find(candidate => !candidate.completed_at)?.id === set.id)} role={role} substitutions={options}/>)}</>}
-        {coach && status === "in_progress" && <WorkoutAddSet workoutId={workoutId} exerciseId={exercise.id} exerciseName={exercise.exercise_name} sets={exercise.workout_sets} />}
-        {!focused && index + 1 < exercises.length && (!superset || supersetContinues) && <a className={styles.next} href={`#player-exercise-${index + 1}`}>Next exercise →</a>}
-      </article>;
-    })}
-    </div>
-    {focused && status === "in_progress" && !overview && activeIndex + 1 < exercises.length &&
-      <button className={`${styles.primary} ${styles.nextCoachExercise}`} type="button" disabled={savingSets.length > 0}
-        onClick={() => showExercise(activeIndex + 1)}>Next exercise <span aria-hidden="true">→</span></button>}
-    {focused && status === "in_progress" && <details className={styles.sessionActions}><summary>Session actions</summary>
+  function renderExercise(exercise: PlayerExercise, index: number) {
+    const p = exercise.prescription_details;
+    const nextProtocol = exercises[index + 1]?.prescription_details;
+    const superset = p?.format === "superset";
+    const supersetContinues = superset && nextProtocol?.format === p.format && nextProtocol.block === p.block && nextProtocol.group === p.group;
+    const options = substitutions.filter(s => p?.substitutionIds.includes(s.id));
+    const target = protocolTarget(exercise.sets, exercise.reps, p, role === "client");
+    const load = exercise.load !== null
+      ? exercise.load_prescription ? startingLoadLabel(exercise.load, exercise.load_prescription) : loadLabel(exercise.load, exercise.load_unit)
+      : null;
+    const setCount = exercise.workout_sets.filter(set => set.completed_at).length;
+    const details = <>
+      {!coachLayout && <p className={styles.target}>{target}{load && ` · ${load}`}</p>}
+      {exercise.load_prescription?.calibrationRequired && exercise.load === null && <p>Choose a load on the first set.</p>}
+      {exercise.load_prescription?.bandResistance && <p>Band: {exercise.load_prescription.bandResistance}</p>}
+      {exercise.load_prescription?.coachReviewRequired && <p role="status">Review the client’s last session before increasing the load.</p>}
+      {p?.format === "emom" && <p>Begin this station every {p.intervalSeconds}s slot. Rest for the remainder; keep the shared group order.</p>}
+      {p?.format === "amrap" && <p>{p.blockDurationSeconds}s for this entire group. Repeat its movements at controlled effort; no fixed number of rounds is prescribed.</p>}
+      {["circuit", "superset", "stations", "rounds"].includes(p?.format ?? "") && <p>Complete the group in the Coach’s listed order, then repeat for the prescribed rounds.</p>}
+      {(exercise.exercise_library?.coach_cue || exercise.notes) && <details className={styles.coachCues}><summary>Exercise cues</summary>
+        {exercise.exercise_library?.coach_cue && <p>{exercise.exercise_library.coach_cue}</p>}
+        {exercise.notes && <p>{poundsInText(exercise.notes)}</p>}
+      </details>}{supersetContinues ? <p>Continue straight to {exercises[index + 1].exercise_name}.</p>
+        : !coachLayout && <p>{superset ? "Rest after round" : "Rest"}: {exercise.rest_seconds ?? 0}s as prescribed.</p>}
+      {!coachLayout && <WorkoutTimer work={p?.format === "amrap" ? p.blockDurationSeconds ?? 0 : p?.format === "emom" ? p.workSeconds ?? p.intervalSeconds ?? 0 : p?.workSeconds ?? 0} rest={p?.format === "emom" ? p.workSeconds ? Math.max(0, (p.intervalSeconds ?? 0) - p.workSeconds) : 0 : exercise.rest_seconds ?? 0} workLabel={p?.format === "emom" && p.measurement !== "time" ? "Slot" : "Work"}/>}
+      {!preview && <>
+      {coach ? <ul className={styles.coachSets}>{[...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number)
+        .map(set => <CoachLoggedSet key={set.id} set={set} exercise={exercise} workoutId={workoutId} substitutions={options}
+          onSave={() => setSelection(exercise.id)}
+          onSync={(id, saving) => setSavingSets(current => saving ? [...current, id] : current.filter(previous => previous !== id))} />)}
+      </ul> : [...exercise.workout_sets].sort((a, b) => a.set_number - b.set_number).map(set => <PlayerSetForm key={set.id} set={set} exercise={exercise} workoutId={workoutId} locked={locked}
+        expanded={!locked && next?.set.id === set.id} role={role} substitutions={options}/>)}</>}
+      {coach && status === "in_progress" && <WorkoutAddSet workoutId={workoutId} exerciseId={exercise.id} exerciseName={exercise.exercise_name} sets={exercise.workout_sets} />}
+    </>;
+    if (coachLayout) {
+      const expanded = activeId === exercise.id;
+      return <details className={styles.coachExercise} open={expanded} key={exercise.id}>
+        <summary id={`exercise-summary-${exercise.id}`} onClick={event => {
+          event.preventDefault();
+          setSectionOverrides(current => ({ ...current, [workoutSectionLabel(p)]: true }));
+          setSelection(expanded ? null : exercise.id);
+        }}>
+          <span><strong>{exercise.exercise_name}</strong><small>{target}{exercise.rest_seconds ? ` · ${exercise.rest_seconds}s rest` : ""}{load && ` · ${load}`}</small></span>
+          {!preview && <small>{setCount}/{exercise.workout_sets.length} logged</small>}
+          <span className={styles.chevron} aria-hidden="true">⌄</span>
+        </summary>
+        <div className={styles.exerciseBody}>
+          {details}
+          {!preview && <div className={styles.exerciseSteps}>
+            {index > 0 && <button type="button" disabled={savingSets.length > 0}
+              onClick={() => showExercise(index - 1)}>Previous exercise</button>}
+            {index + 1 < exercises.length && <button type="button" disabled={savingSets.length > 0}
+              onClick={() => showExercise(index + 1)}>Next exercise <span aria-hidden="true">→</span></button>}
+          </div>}
+        </div>
+      </details>;
+    }
+    return <article id={`player-exercise-${index}`} key={exercise.id} className={styles.block}>
+      <div className={styles.blockHeading}><span>{String(index + 1).padStart(2, "0")} · {(coach ? workoutSectionLabel(p) : programBlockLabel(p)) ?? "Training"}</span>{p?.format && p.format !== "straight" && <span>{p.format}{p.group ? ` · ${p.group}` : ""}</span>}</div>
+      <h3>{exercise.exercise_name}</h3>
+      {details}
+      {index + 1 < exercises.length && (!superset || supersetContinues) && <a className={styles.next} href={`#player-exercise-${index + 1}`}>Next exercise →</a>}
+    </article>;
+  }
+
+  const start = status === "assigned" && <form action={action}>
+    <button className={styles.primary} name="intent" value="start" disabled={pending}>{pending ? "Starting…" : "Start workout"}</button>
+  </form>;
+  return <section className={`${styles.player} ${coachLayout ? styles.coachPlayer : ""}`} data-workout-status={status} aria-label="Ravoge workout player">
+    {coachLayout ? <>
+      <header className={workspace.workdayHeading}><div>
+        <h1>{clientName ? `${clientName}’s workout` : title}</h1>
+        {goal && <p className={workspace.muted}>{goal}</p>}
+        <p className={workspace.kicker}>{duration ? `${duration} min · ` : ""}{exercises.length} {exercises.length === 1 ? "exercise" : "exercises"}
+          {!preview && <span aria-live="polite"> · {recorded} / {plannedSets.length} sets recorded</span>}</p>
+      </div></header>
+      {!preview && <CoachWorkoutTimer/>}
+      <div className={workspace.previewBlocks}>
+        {workoutSections(exercises, row => row.prescription_details).map(([label, rows]) => {
+          const open = sectionOverrides[label] ?? label === activeSection;
+          return <WorkoutSection key={label} label={label} count={rows.length}
+            minutes={Math.ceil(estimateWorkoutSeconds(rows.map(row => ({ sets: row.sets, reps: row.reps,
+              restSeconds: row.rest_seconds, protocol: row.prescription_details }))) / 60)}
+            open={open} onToggle={() => setSectionOverrides(current => ({ ...current, [label]: !open }))}>
+            <div className={styles.sectionExercises}>{rows.map(exercise => renderExercise(exercise, exercises.indexOf(exercise)))}</div>
+          </WorkoutSection>;
+        })}
+      </div>
+      {start}
+      {preview && state.message && <p role="status">{state.message}</p>}
+    </> : <>
+      <header className={styles.header}>
+        <span>RAVOGE · TRAIN WITH INTENT</span><p className={styles.title}>{title}</p>
+        <p>{goal ?? "Coach-approved training"} · {duration ? `About ${duration} minutes` : "Follow your Coach’s timing"}</p>
+        <label>Workout progress<progress max={Math.max(1, plannedSets.length)} value={recorded}/></label>
+        <p>{recorded} / {plannedSets.length} planned sets recorded</p>
+        {start}
+        {status === "in_progress" && <a className={styles.next} href="#save-training">Finish workout</a>}
+        {!locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
+      </header>
+      <div className={styles.exercisePane}><h3>Exercises</h3>{exercises.map(renderExercise)}</div>
+    </>}
+    {coachLayout && status === "in_progress" && <details className={styles.sessionActions}><summary>Session actions</summary>
       <Link href="/coach">Back to Today</Link><CancelActiveWorkout workoutId={workoutId} returnToToday />
     </details>}
-    {!focused && !preview && !locked && recorded !== plannedSets.length && <p>{demo ? "TEST: You can finish now without recording every set." :
+    {!coachLayout && !locked && recorded !== plannedSets.length && <p>{demo ? "TEST: You can finish now without recording every set." :
       "You can save now. Unrecorded sets do not count toward your score."}</p>}
     {!preview && !locked && <form id="save-training" action={action} noValidate={!!demo} className={styles.block}><h3>{coach ? "Complete workout" : "Save workout"}</h3>
       {coach && recorded < plannedSets.length && <p>Unrecorded sets won’t count toward the score.</p>}
