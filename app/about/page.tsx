@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
-import { MarketingFooter, MarketingNav } from "../marketing-nav";
+import { MarketingFooter, MarketingHeader } from "../marketing-nav";
 import styles from "../marketing-home.module.css";
 
 export const metadata: Metadata = {
@@ -24,13 +23,7 @@ const founders = [
 
 export default function About() {
   return <main className={`${styles.page} ${styles.aboutPage}`}>
-    <header className={styles.aboutHeader}>
-      <Link className={styles.aboutBrand} href="/" aria-label="Ravoge home">
-        <Image src="/brand/ravoge-wolf-transparent.png" alt="" width={44} height={50} />
-        <span>Ravoge</span>
-      </Link>
-      <MarketingNav about />
-    </header>
+    <MarketingHeader page="about" />
     <section className={styles.foundersHero} aria-labelledby="founders-title">
       <div className={styles.mountains} aria-hidden="true">
         <Image src="/images/ravoge-about-desktop.webp" alt="" width={782} height={910} unoptimized />

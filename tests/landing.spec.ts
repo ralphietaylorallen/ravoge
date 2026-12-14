@@ -19,8 +19,9 @@ test("main navigation reaches Features and the founders page", async ({ page }) 
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await expect(navigation.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("href", "/");
   await navigation.getByRole("link", { name: "Features", exact: true }).click();
-  await expect(page).toHaveURL(/#features$/);
-  await expect(page.locator("#features")).toBeInViewport();
+  await expect(page).toHaveURL(/\/features$/);
+  await expect(page.getByRole("heading", { name: "Features", exact: true })).toBeVisible();
+  await page.goto("/");
 
   for (const link of await page.getByRole("link", { name: "Request a Demo", exact: true }).all()) {
     await expect(link).toHaveAttribute("href", "mailto:hello@ravoge.com?subject=Ravoge%20demo%20request");
@@ -36,7 +37,30 @@ test("main navigation reaches Features and the founders page", async ({ page }) 
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await navigation.getByRole("link", { name: "Features", exact: true }).click();
-  await expect(page).toHaveURL(/\/#features$/);
+  await expect(page).toHaveURL(/\/features$/);
+});
+
+test("the Features board opens each role’s screenshot and links back", async ({ page }) => {
+  await page.goto("/features");
+  for (const [name, screen] of [["Owner", "Owner dashboard"], ["Coach", "Coach Today"], ["Client", "Client Profile"]]) {
+    const tile = page.getByRole("link", { name, exact: true });
+    await tile.focus();
+    await expect(tile).toBeFocused();
+    await page.keyboard.press("Enter");
+    const role = name.toLowerCase();
+    await expect(page).toHaveURL(new RegExp(`/features/${role}$`));
+    await expect(page.getByRole("heading", { name, level: 1, exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: `Open full-size ${screen} screenshot` })).toHaveAttribute(
+      "href", `/images/features/${role}-dashboard.webp`,
+    );
+    await expect.poll(() => page.locator("figure img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
+    await expect(page.getByText(`${screen} · Demo data`)).toBeVisible();
+    if (role === "owner") await expect(page.getByText("Illustrative weekly totals")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.getByRole("link", { name: "All features" }).click();
+    await expect(page).toHaveURL(/\/features$/);
+  }
+  expect((await page.goto("/features/unknown"))?.status()).toBe(404);
 });
 
 test("Contact opens a dismissible form and keeps the question when sending fails", async ({ page }) => {
