@@ -21,7 +21,7 @@ function section(source: string, start: string, end: string) {
   return source.slice(index, source.indexOf(end, index));
 }
 
-test("every phase library example uses ten distinct catalog exercises and respects current compatibility", async () => {
+test("every phase library example uses ten distinct catalog exercises and respects current compatibility", async t => {
   const db = new PGlite();
   const base = migration("20260920233000_gate4_intake_prescription_v0");
   const quality = migration("20261019051718_workout_quality_foundation");
@@ -122,6 +122,27 @@ test("every phase library example uses ten distinct catalog exercises and respec
       restrictions: { ...screened.restrictions, coachReviewed: false },
     }, unavailableProvider as never);
     assert.equal(unreviewed.workout, null);
+
+    await t.test("Workout Now falls back to a valid draft for a reviewed intake saved before version 2", async () => {
+      const duration = 60;
+      const legacy: GenerationInput = { ...screened, intakeContext: undefined, experience: "beginner", duration,
+        candidates: compatible.filter(exercise => exercise.difficulty === "beginner"),
+        programSession: programSession({ ...plan, sessionMinutes: duration }, "2026-12-07"),
+      };
+      const invalidProvider = { responses: { create: async () => ({ status: "completed", output_text: "{}" }) } };
+      const draft = await generateIntelligentWorkout(legacy, invalidProvider as never);
+      assert.equal(draft.method, "deterministic_program_v1");
+      assert.equal(draft.providerIssue, "invalid_output");
+      assert.ok(draft.workout);
+      assert.equal(new Set(draft.workout.exercises.map(row => row.libraryExerciseId)).size, 10);
+      assert.equal(draft.workout.provenanceAudit, undefined);
+      assert.ok(draft.workout.exercises.every(row => legacy.candidates.some(exercise => exercise.id === row.libraryExerciseId)));
+
+      const restricted = await generateIntelligentWorkout({ ...legacy,
+        restrictions: { ...legacy.restrictions, hasPain: true },
+      }, invalidProvider as never);
+      assert.equal(restricted.workout, null);
+    });
 
     for (const [bucket, blocks] of Object.entries(workoutBlockLibrary)) {
       assert.equal(blocks.length, 250, bucket);
