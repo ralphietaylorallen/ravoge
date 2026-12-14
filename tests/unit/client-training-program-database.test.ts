@@ -76,7 +76,7 @@ test("the intake RPC saves a plan and pending tests atomically, while rejecting 
     await assert.rejects(save(baseline), /pullup_strict_reps/);
     await db.exec(migration("20261211160954_client_training_programs"));
     await db.exec(migration("20261214063014_record_workout_generation_method"));
-    await db.exec(migration("20261214160500_workout_context_and_request_reuse"));
+    await db.exec(migration("20261214165234_workout_context_and_request_reuse"));
     const result = await save(baseline);
     const persisted = await db.query(
       `select i.custom_fields->'trainingProgram' plan, b.pullup_strict_reps, b.rower_distance_m, b.inbody_status
