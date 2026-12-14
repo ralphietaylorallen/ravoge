@@ -16,7 +16,7 @@ export const roles = {
     hook: "Build around the client in front of you.",
     overview: "See who’s up next and generate a workout around that client’s intake, goals, available equipment, and training history.",
     screen: "Coach Today",
-    alt: "Ravoge Coach Today screen showing the next client, the day’s schedule, and shortcuts for starting or planning workouts.",
+    alt: "Ravoge Coach Today screen showing Sarah’s upcoming session, the day’s schedule, and shortcuts for starting or planning workouts.",
     details: [
       "Open the client’s program from Today.",
       "Review the generated workout, then start or assign it.",
@@ -28,7 +28,7 @@ export const roles = {
     hook: "Know what’s next. See how you did.",
     overview: "Open the workout your coach assigned and see your results on your profile when you finish.",
     screen: "Client Profile",
-    alt: "Ravoge Client Profile showing a full-body workout, a completion score of 94 out of 100, a sleep score of 87 out of 100.",
+    alt: "Sarah’s Ravoge Client Profile showing a full-body workout, a completion score of 94 out of 100, and a sleep score of 87 out of 100.",
     details: [
       "Find your current workout and latest completion score.",
       "Log sleep, nutrition, and activity in My Day.",
