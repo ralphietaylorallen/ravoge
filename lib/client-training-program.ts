@@ -174,11 +174,11 @@ export function programSessionDecision(session: ProgramSession, evidence: {
   loggedWork: boolean;
 }): SessionDecision {
   if (session.reassess) return { mode: "recover", reason: "This is the scheduled deload and reassessment week.", effortCeiling: 6 };
-  const recent = evidence.recentReports?.find(report => report.hoursAgo >= 0 && report.hoursAgo <= 72);
-  if (evidence.readiness?.hasPain || evidence.readiness?.answers.some(score => score > 0 && score < 3) || (recent?.painFlags ?? 0) > 0) {
+  const recent = evidence.recentReports?.filter(report => report.hoursAgo >= 0 && report.hoursAgo <= 72) ?? [];
+  if (evidence.readiness?.hasPain || evidence.readiness?.answers.some(score => score > 0 && score < 3) || recent.some(report => report.painFlags > 0)) {
     return { mode: "recover", reason: "Today’s check-in or a recent session indicates that the coach should review a lighter dose.", effortCeiling: 6 };
   }
-  if (!evidence.loggedWork || (recent?.missedSets ?? 0) > 0 || (recent?.adjustedSets ?? 0) > 0) {
+  if (!evidence.loggedWork || recent.some(report => report.missedSets > 0 || report.adjustedSets > 0)) {
     return { mode: "hold", reason: evidence.loggedWork ? "A recent session included missed or adjusted work."
       : "There is no completed set data to justify progressing the prescription.", effortCeiling: 7 };
   }

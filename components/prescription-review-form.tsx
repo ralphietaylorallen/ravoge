@@ -13,6 +13,7 @@ import { WorkoutProtocolFields } from "./workout-protocol-fields";
 import { roundedPercentageLoad, type WeightCapability } from "@/lib/equipment-weights";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { useDemo } from "./demo-context";
+import { WorkoutEquipmentSummary } from "./workout-equipment-summary";
 
 export type RecommendationExercise = {
   libraryExerciseId: string;
@@ -149,6 +150,9 @@ export function PrescriptionReviewForm({
     }}>
       {quality && <input type="hidden" name="quality" value="yes"/>}
       <input type="hidden" name="draftRevision" value={revision}/>
+      {automaticTitle && <WorkoutEquipmentSummary requirements={rows.map(row =>
+        exerciseOptions.find(option => option.id === row.libraryExerciseId)?.equipment_requirements
+      )} />}
       <div className={styles.formColumns}>
         {automaticTitle ? <input type="hidden" name="title" value={title} /> :
           <div className={styles.field}><label htmlFor="review-title">Workout name</label><input defaultValue={title} id="review-title" maxLength={120} name="title" required /></div>}

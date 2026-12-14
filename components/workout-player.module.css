@@ -39,3 +39,47 @@
   :global([data-account-role="client"]) .set[open] .fields { gap: .75rem; }
   :global([data-account-role="client"]) .set[open] { padding: .9rem; }
 }
+
+.header > p, .block > p, .block h4 {
+  margin: 0;
+}
+
+.block h4 {
+  font: 650 clamp(1.15rem, 2.5vw, 1.45rem)/1.2 "Space Grotesk Variable", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.player .block[data-current="true"] {
+  border-color: var(--ui-gold, #9c7948);
+}
+
+.progress {
+  display: grid;
+  gap: .4rem;
+  font-size: .86rem;
+}
+
+.sessionShortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: .5rem;
+}
+
+.sessionShortcuts a {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.exerciseDetails summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-size: .86rem;
+}
+
+.exerciseDetails summary:focus-visible {
+  outline: 2px solid var(--ui-gold, #9c7948);
+  outline-offset: 3px;
+}

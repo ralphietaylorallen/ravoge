@@ -59,6 +59,10 @@ test("the calendar chooses the phase and actual readiness limits the workout dos
   assert.equal(programSessionDecision(accumulation, { loggedWork: false }).mode, "hold");
   assert.equal(programSessionDecision(accumulation, { loggedWork: true }).mode, "progress");
   assert.equal(programSessionDecision(accumulation, { loggedWork: true, recentReports: [{ hoursAgo: 24, painFlags: 0, missedSets: 1, adjustedSets: 0 }] }).mode, "hold");
+  const mostRecent = { hoursAgo: 12, painFlags: 0, missedSets: 0, adjustedSets: 0 };
+  const painReport = { hoursAgo: 60, painFlags: 1, missedSets: 0, adjustedSets: 0 };
+  assert.equal(programSessionDecision(accumulation, { loggedWork: true, recentReports: [mostRecent, painReport] }).mode, "recover");
+  assert.equal(programSessionDecision(accumulation, { loggedWork: true, recentReports: [mostRecent, { ...painReport, hoursAgo: 80 }] }).mode, "progress");
   const soreness = programSessionDecision(accumulation, { loggedWork: true, readiness: { hasPain: false, answers: [4, 4, 2, 4, 4] } });
   assert.equal(soreness.mode, "recover");
   assert.equal(soreness.effortCeiling, 6);

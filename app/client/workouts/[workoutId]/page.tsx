@@ -1,4 +1,4 @@
-import { clientWorkoutTitle } from "@/lib/client-display";
+import { clientDayLabel, clientWorkoutTitle } from "@/lib/client-display";
 import { SessionReportPage } from "@/components/session-report-page";
 import { loadLabel, poundsInText } from "@/lib/weight-units";
 import Link from "next/link";
@@ -86,8 +86,9 @@ export default async function ClientWorkoutPage({
       <Link className={styles.backLink} href="/client/workouts">← Back to workouts</Link>
       <div className={styles.detailHeader}>
         <div>
-          <p className={styles.eyebrow}>{workout.scheduled_date}</p>
+          <p className={styles.eyebrow}>{clientDayLabel(workout.scheduled_date)}</p>
           <h1 className={styles.detailTitle}>{clientWorkoutTitle(workout.title)}</h1>
+          {coach?.full_name && <p className={styles.profileMeta}>Coach {coach.full_name}</p>}
         </div>
         <span className={styles.statusPill}>{workout.status.replaceAll("_", " ")}</span>
       </div>
@@ -96,10 +97,10 @@ export default async function ClientWorkoutPage({
         <p className={`${styles.notice} ${styles.error}`} role="alert">{noticeMessages[notice]}</p>
       )}
 
-      <div className={styles.workoutMeta}>
-        <div><span>Coach</span><strong>{coach?.full_name ?? "Ravoge coach"}</strong></div>
-        <div><span>Instructions</span><strong>{workout.instructions ?? "No additional instructions."}</strong></div>
-      </div>
+      {workout.instructions && <div className={styles.notice}>
+        <strong>Coach instructions</strong>
+        <p>{poundsInText(workout.instructions)}</p>
+      </div>}
 
       {workout.status === "assigned" && <details className={styles.operationCard}><summary>Tell your coach how you feel today</summary><TrainingReadinessForm role="client" clientId={userId} workoutId={workoutId}/></details>}
       {workout.status === "cancelled" ? <p>This workout was cancelled by your coach.</p> : structured ? <ClientWorkoutPlayer workoutId={workout.id} title={clientWorkoutTitle(workout.title)} goal={workout.objective} duration={workout.estimated_duration_minutes} status={workout.status} exercises={exercises} substitutions={substitutions ?? []}/> : <section className={`${styles.panel} ${styles.clientWorkoutPanel}`}>

@@ -58,6 +58,9 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
   const workoutUnavailable = !!requestedWorkout && !selectedWorkout;
   const clientPath = `/coach/clients/${client?.id}`;
   const workouts = plans?.data ?? [];
+  const current = workouts.find(workout => workout.status === "in_progress")
+    ?? (role === "coach" ? selectTodayWorkout(workouts.filter(workout => workout.scheduled_date === today), now, timezone) : undefined);
+  const otherWorkouts = workouts.filter(workout => workout.id !== current?.id);
   const intakeRequired = readiness?.data?.needsSafetyReview === true;
   const gymName = org.data?.name ?? "Ravoge gym";
   const actorName = actor.data?.full_name ?? role;
@@ -95,21 +98,24 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
       {!!requested && !client && !workoutListError && <p role="alert" className={styles.notice}>This client is unavailable in your current gym or assigned client list.</p>}
       {workoutListError ? <p role="alert" className={styles.notice}>Saved workouts couldn’t be loaded. Refresh to try again.</p> : client && <>
         {workoutUnavailable && <p role="alert" className={styles.notice}>That workout is unavailable. Choose another workout or open the client’s profile.</p>}
-        <section className={workspace.agenda} aria-labelledby="choose-workout">
-          <div className={styles.sectionHeading}><h2 id="choose-workout">Select a workout</h2>
-            <div className={workspace.actionStrip}>
-              <Link className={workspace.primaryButton} href={workoutNowBuilderHref(client.id, now, timezone)}>Build a Workout</Link>
-              <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
-              <Link className={workspace.secondaryButton} href={coachClientIntakeHref(client.id)}>Intake</Link>
-            </div>
+        {current && <section className={workspace.focusCard} aria-label="Current workout">
+          <div>
+            <p className={workspace.kicker}>{current.status === "in_progress" ? "In progress" : "Today"}</p>
+            <h2>{current.title}</h2>
           </div>
-          {workouts.length ? <ul className={workspace.agendaList}>{[...workouts]
-            .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
-              Number(b.scheduled_date === today) - Number(a.scheduled_date === today))
+          <Link className={workspace.primaryButton} href={`${clientPath}/workouts/${current.id}?mode=now`}>
+            {current.status === "in_progress" ? "Resume Workout" : "Preview Workout"}
+          </Link>
+        </section>}
+        {trainingError ? <p role="alert" className={styles.notice}>Intake could not be loaded for generation. Refresh to try again.</p> :
+          <TrainSessionForm key={client.id} clientId={client.id} workoutNow hasIntake={!!intake?.data} intakeReviewRequired={intakeRequired} />}
+        {(otherWorkouts.length > 0 || !!drafts?.data?.length || !!drafts?.error) && <details className={workspace.disclosure}>
+          <summary>Saved workouts and drafts</summary>
+          {otherWorkouts.length > 0 && <ul className={workspace.agendaList}>{otherWorkouts
             .map(workout => <li key={workout.id}><Link className={`${workspace.agendaRow} ${workspace.workoutOption}`} href={`${clientPath}/workouts/${workout.id}?mode=now`}>
               <span className={workspace.rowDetails}><strong>{workout.title}</strong><small>{workout.scheduled_date === today ? "Today" : clientDayLabel(workout.scheduled_date)}</small></span>
               <span className={workspace.rowAction}>{workout.status === "in_progress" ? "Resume Workout" : "Preview Workout"} <span aria-hidden="true">›</span></span>
-            </Link></li>)}</ul> : <p className={workspace.muted}>No saved workouts for this client.</p>}
+            </Link></li>)}</ul>}
           {drafts?.error && <p role="alert" className={styles.notice}>Saved drafts couldn’t be loaded. Refresh to try again.</p>}
           {!!drafts?.data?.length && <ul className={workspace.agendaList}>{drafts.data.map(draft => {
             const saved = savedWorkoutPreparation(draft.generation_context?.coachDraft);
@@ -123,9 +129,12 @@ export async function WorkoutNowPage({ role, searchParams }: { role: "owner" | "
               <span className={workspace.rowAction}>{stale ? "Regenerate for updated intake" : "Review Draft"} <span aria-hidden="true">›</span></span>
             </Link></li>;
           })}</ul>}
-        </section>
-        {trainingError ? <p role="alert" className={styles.notice}>Intake could not be loaded for generation. Refresh to try again.</p> :
-          <TrainSessionForm key={client.id} clientId={client.id} workoutNow hasIntake={!!intake?.data} intakeReviewRequired={intakeRequired} />}
+        </details>}
+        <div className={workspace.actionStrip}>
+          <Link className={workspace.secondaryButton} href={workoutNowBuilderHref(client.id, now, timezone)}>Build a Workout</Link>
+          <Link className={workspace.secondaryButton} href={clientPath}>Client Profile</Link>
+          <Link className={workspace.secondaryButton} href={coachClientIntakeHref(client.id)}>Intake</Link>
+        </div>
       </>}
     </div>
   </DashboardShell>;
