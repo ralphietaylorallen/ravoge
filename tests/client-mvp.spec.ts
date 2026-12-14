@@ -18,7 +18,8 @@ test("client sees and completes only their assigned workout", async ({ page }, t
   await page.getByRole("button", { name: "Login" }).click();
 
   await expect(page).toHaveURL(/\/client$/);
-  await page.getByRole("link", { name: /E2E Client Workout/i }).click();
+  await page.getByRole("navigation", { name: "client navigation" }).getByRole("link", { name: "Workouts", exact: true }).click();
+  await page.getByRole("link", { name: "Open workout", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/client/workouts/${workoutId}$`));
   await expect(page.getByRole("heading", { name: "E2E Client Workout" })).toBeVisible();
   await expect(page.getByText("Back Squat")).toBeVisible();
@@ -26,8 +27,8 @@ test("client sees and completes only their assigned workout", async ({ page }, t
   while (await page.getByRole("button", { name: "Mark complete" }).count()) {
     await page.getByRole("button", { name: "Mark complete" }).first().click();
   }
-  await page.getByRole("button", { name: "Complete workout" }).click();
-  await expect(page.getByRole("button", { name: "Workout complete" })).toBeDisabled();
+  await page.getByRole("button", { name: "Save Workout & Score" }).click();
+  await expect(page.getByRole("heading", { name: "Session complete" })).toBeVisible();
 
   if (otherWorkoutId) {
     await page.goto(`/client/workouts/${otherWorkoutId}`);

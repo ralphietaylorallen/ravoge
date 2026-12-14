@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProfilePhoto } from "./profile-photo";
+import { CancelActiveWorkout } from "./cancel-active-workout";
 import { NavigationIcon } from "./icons";
 import { coachWorkday, type CoachBooking } from "@/lib/coach-workday";
 import { localDateInTimeZone, localDateStartIso } from "@/lib/timezone";
@@ -33,6 +34,7 @@ export function CoachToday({ jobs, upcoming, upcomingWorkouts, clients, photos, 
       <span className={styles.rowDetails}><strong>{clientName(item.clientId)}</strong><small>{item.title} · {item.label}</small></span>
       <span className={styles.rowAction}>{item.action} <span aria-hidden="true">›</span></span>
     </Link>
+    {item.active && item.workoutId && <CancelActiveWorkout workoutId={item.workoutId} />}
   </li>;
 
   return <div className={styles.workday}>
@@ -48,7 +50,8 @@ export function CoachToday({ jobs, upcoming, upcomingWorkouts, clients, photos, 
         </div>
         <p className={styles.focusSubtitle}>{focus.title} · {focus.time}</p>
       </div>
-      <Link className={styles.primaryButton} href={focus.href}>{focus.action} <span aria-hidden="true">→</span></Link>
+      <div><Link className={styles.primaryButton} href={focus.href}>{focus.action} <span aria-hidden="true">→</span></Link>
+      {focus.active && focus.workoutId && <CancelActiveWorkout workoutId={focus.workoutId} />}</div>
     </section> : <section className={styles.focusCard} aria-labelledby="coach-focus">
       <div><h2 id="coach-focus">{bookingFailed || workoutFailed ? "Check your schedule" : "Your schedule is clear"}</h2>
       <p className={styles.focusSubtitle}>{bookingFailed || workoutFailed ? "Some activity couldn’t be loaded. Open Schedule or reload Today." : "Ready to train with a client? Start a workout anytime."}</p></div>

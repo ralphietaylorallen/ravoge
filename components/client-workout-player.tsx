@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { playerSessionAction, playerSetAction } from "@/app/client/workout-player-actions";
 import { orderedPlayerSets, protocolTarget, type WorkoutProtocol } from "@/lib/workout-protocol";
@@ -9,6 +10,7 @@ import { loadInPounds, loadLabel, poundsInText } from "@/lib/weight-units";
 import styles from "./workout-player.module.css";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { useDemo } from "./demo-context";
+import { CancelActiveWorkout } from "./cancel-active-workout";
 import { WorkoutAddSet } from "./workout-add-set";
 import { WorkoutEquipmentSummary } from "./workout-equipment-summary";
 
@@ -78,16 +80,17 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
     <p className={styles.title}>{title}</p>
     {(duration || goal) && <p>{[duration && `${duration} min`, goal].filter(Boolean).join(" · ")}</p>}
     {!preview && <div className={styles.progress}>
-      <span role="status">{recorded} of {plannedSets.length} planned sets recorded</span>
+      <span>{recorded} of {plannedSets.length} planned sets recorded</span>
       <progress aria-label="Workout progress" max={Math.max(1, plannedSets.length)} value={recorded}/>
     </div>}
     {preview && <WorkoutEquipmentSummary requirements={exercises.map(exercise => exercise.exercise_library?.equipment_requirements)} />}
-    {(!coach || preview) && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview && pending ? "Starting workout…" : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
+    {status === "assigned" && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={pending}>{pending ? "Starting workout…" : "Start workout"}</button></form>}
     {preview && state.message && <p role="status">{state.message}</p>}
     {!preview && !locked && <div className={styles.sessionShortcuts}>
       {next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
       {status === "in_progress" && <a className={styles.next} href="#finish-workout">Go to finish</a>}
     </div>}
+    {coach && status === "in_progress" && <div className={styles.actions}><Link href="/coach">Back to Today</Link><CancelActiveWorkout workoutId={workoutId} returnToToday /></div>}
   </header><h3>Exercises</h3>
     {exercises.map((exercise, index) => {
       const p = exercise.prescription_details;
@@ -124,18 +127,17 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
       </article>;
     })}
     {!preview && !locked && recorded !== plannedSets.length && <p>{demo ? "TEST: You can finish now without recording every set." :
-      coach ? "You can save now. Sets you leave blank stay unrecorded." :
-      `Record the remaining ${plannedSets.length-recorded} planned sets before completing this workout. You can mark a set Modified or Missed when needed.`}</p>}
-    {!preview && !locked && <form id="finish-workout" action={action} noValidate={!!demo} className={styles.block}><h3>{coach ? "Finish workout" : "Finish and reflect"}</h3>
+      "You can save now. Unrecorded sets do not count toward your score."}</p>}
+    {!preview && !locked && <form id="finish-workout" action={action} noValidate={!!demo} className={styles.block}><h3>Save workout</h3>
       {coach ? <details><summary>Add session details</summary><div className={styles.fields}>
         <label>Session duration (minutes)<input name="duration" type="number" min={1} max={480}/></label>
         <label>Client feedback<textarea name="feedback" maxLength={2000} rows={3}/></label>
         <label>Coach notes<textarea name="coachNotes" maxLength={4000} rows={3}/></label>
-      </div></details> : <>
-        <label>How difficult was today’s workout?<select name="difficulty" required defaultValue=""><option value="" disabled>Choose 1–5</option>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} — {n === 1 ? "Easy" : n === 5 ? "Very difficult" : "Moderate"}</option>)}</select></label>
+      </div></details> : <details><summary>Add feedback</summary>
+        <label>How difficult was today’s workout?<select name="difficulty" defaultValue=""><option value="">Optional</option>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} — {n === 1 ? "Easy" : n === 5 ? "Very difficult" : "Moderate"}</option>)}</select></label>
         <label>Short feedback (optional)<textarea name="feedback" maxLength={2000} rows={3}/></label>
-      </>}
-      <button className={styles.primary} name="intent" value="finish" disabled={pending || (!demo && !coach && (recorded !== plannedSets.length || plannedSets.length === 0))}>{pending ? "Saving…" : coach ? "Save Workout & Score" : "Complete workout"}</button>
+      </details>}
+      <button className={styles.primary} name="intent" value="finish" disabled={pending}>{pending ? "Saving…" : "Save Workout & Score"}</button>
       {state.message && <p role="status">{state.message}</p>}
     </form>}
   </section>;

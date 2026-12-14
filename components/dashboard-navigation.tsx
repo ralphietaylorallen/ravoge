@@ -57,7 +57,7 @@ export function DashboardNavigation({ role, items }: { role: string; items: { hr
   const coachPrimaryPaths = ["/coach", "/coach/schedule", "/coach/clients", "/coach/plan-workouts"];
   const primaryItems = role === "coach" ? items.filter(item => coachPrimaryPaths.includes(item.href)) : items;
   const tools = role === "coach" ? items.filter(item => !coachPrimaryPaths.includes(item.href)) : [];
-  const isActive = (href: string) => href === `/${role}` ? pathname === href || (role === "client" && pathname.startsWith("/client/workouts/"))
+  const isActive = (href: string) => href === `/${role}` ? pathname === href || (role === "client" && pathname === "/client/my-day")
     : pathname === href || pathname.startsWith(`${href}/`);
 
   return <nav aria-label={`${role} navigation`} className={role === "coach" ? workspace.navigation : undefined} tabIndex={role === "coach" ? undefined : 0}

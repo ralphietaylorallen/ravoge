@@ -79,6 +79,29 @@ async function* wordChunks(file: File) {
   }
 }
 
+async function* pdfChunks(file: File) {
+  if (file.size > 25 * 1024 * 1024) throw new Error("Split this PDF into files under 25 MB.");
+  const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist");
+  GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+  const loading = getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  let foundText = false;
+  try {
+    const pdf = await loading.promise;
+    if (pdf.numPages > 250) throw new Error("Split this PDF into files under 250 pages.");
+    for (let index = 1; index <= pdf.numPages; index++) {
+      const page = await pdf.getPage(index);
+      const contents = await page.getTextContent();
+      const text = contents.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : " ") : "").join("");
+      foundText ||= !!text.trim();
+      yield text + "\n\n";
+      page.cleanup();
+    }
+    if (!foundText) throw new Error("This PDF contains scanned pages. Paste the workout text or upload a PDF with selectable text.");
+  } finally {
+    await loading.destroy();
+  }
+}
+
 async function* csvRows(file: File) {
   const parser = parse({ bom: true, relax_column_count: true, relax_quotes: true, max_record_size: 4 * 1024 * 1024 });
   let pending: string[][] = [];
@@ -150,7 +173,8 @@ async function* csvBlocks(file: File) {
 export function readWorkoutImport(file: File): AsyncIterable<WorkoutImportBlock> {
   const extension = file.name.split(".").at(-1)?.toLowerCase();
   if (extension === "csv") return csvBlocks(file);
+  if (extension === "pdf") return noteBlocks(pdfChunks(file));
   if (extension === "docx") return noteBlocks(wordChunks(file));
   if (extension === "txt" || extension === "md") return noteBlocks(textChunks(file));
-  throw new Error("Choose a .txt, .md, .csv or .docx workout file.");
+  throw new Error("Choose a .txt, .md, .csv, .docx or .pdf workout file.");
 }

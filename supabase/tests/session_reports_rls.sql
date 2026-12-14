@@ -33,7 +33,7 @@ select public.save_client_recovery_entry('bd400000-0000-4000-8000-000000000001',
 select public.save_client_recovery_entry('bd400000-0000-4000-8000-000000000002','bd200000-0000-4000-8000-000000000001',current_date-1,((current_date-1)::timestamp at time zone 'UTC')+interval '1 hour','sauna',8,null,'F',null,null);
 do $$ declare facts jsonb; begin
  if (select count(*) from public.workout_session_reports)<>1 then raise exception 'Report retry duplicated/missing'; end if;
- if (select score_snapshot->>'status' from public.workout_session_reports)<>'pending' or (select score_snapshot->>'value' from public.workout_session_reports) is not null then raise exception 'Invented score'; end if;
+ if (select score_snapshot->>'status' from public.workout_session_reports)<>'scored' or (select score_snapshot->>'value' from public.workout_session_reports)<>'0' then raise exception 'An empty result did not persist a zero score'; end if;
  if (select count(*) from public.client_recovery_entries where deleted_at is null)<>2 then raise exception 'Separate sauna sessions or save idempotence failed'; end if;
  if not exists(select 1 from public.client_recovery_entries where duration_minutes=12 and notes='Edited' and occurred_at is not null) then raise exception 'Recovery edit lost'; end if;
  begin update public.client_recovery_entries set log_date=current_date-2 where id='bd400000-0000-4000-8000-000000000001'; raise exception 'Date changed without its known occurrence'; exception when check_violation then null; end;
@@ -75,7 +75,7 @@ do $$ declare w uuid;s uuid;shared uuid;again uuid;revision uuid; begin
  perform public.ensure_completed_session_report(w);
  if not exists(select 1 from jsonb_array_elements(public.get_session_report_week(w)->'completed') c where c->>'id'=w::text) then raise exception 'Gym-week completed sessions missing'; end if;
  if (select count(*) from public.workout_session_reports where workout_assignment_id=w)<>1 then raise exception 'Completion report duplicated'; end if;
- if not exists(select 1 from public.workout_session_reports where workout_assignment_id=w and score_version='workout-completion-v3' and score_snapshot->>'value'='96') then raise exception 'Coach completion did not persist 96'; end if;
+ if not exists(select 1 from public.workout_session_reports where workout_assignment_id=w and score_version='workout-completion-v4' and score_snapshot->>'value'='96') then raise exception 'Coach completion did not persist 96'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000003',true);
 do $$ begin

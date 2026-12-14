@@ -73,7 +73,6 @@ export default async function ClientWorkoutPage({
     .eq("id", workout.coach_user_id)
     .maybeSingle();
   const exercises = [...workout.workout_exercises].sort((a, b) => a.sort_order - b.sort_order);
-  const allComplete = exercises.length > 0 && exercises.every((exercise) => exercise.completed_at);
   const structured = exercises.some(e => e.prescription_details);
   const substituteIds = [...new Set(exercises.flatMap(e => e.prescription_details?.substitutionIds ?? []))];
   const { data: substitutions } = substituteIds.length ? await supabase.from("exercise_library").select("id,name").in("id", substituteIds).eq("is_active", true) : { data: [] };
@@ -84,7 +83,7 @@ export default async function ClientWorkoutPage({
 
   return (
     <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={profile?.full_name ?? "Client"} role="client">
-      <Link className={styles.backLink} href="/client">← Back to workouts</Link>
+      <Link className={styles.backLink} href="/client/workouts">← Back to workouts</Link>
       <div className={styles.detailHeader}>
         <div>
           <p className={styles.eyebrow}>{clientDayLabel(workout.scheduled_date)}</p>
@@ -103,8 +102,8 @@ export default async function ClientWorkoutPage({
         <p>{poundsInText(workout.instructions)}</p>
       </div>}
 
-      {workout.status !== "completed" && workout.status !== "cancelled" && <TrainingReadinessForm role="client" clientId={userId} workoutId={workoutId}/>}
-      {structured ? <ClientWorkoutPlayer workoutId={workout.id} title={clientWorkoutTitle(workout.title)} goal={workout.objective} duration={workout.estimated_duration_minutes} status={workout.status} exercises={exercises} substitutions={substitutions ?? []}/> : <section className={`${styles.panel} ${styles.clientWorkoutPanel}`}>
+      {workout.status === "assigned" && <details className={styles.operationCard}><summary>Tell your coach how you feel today</summary><TrainingReadinessForm role="client" clientId={userId} workoutId={workoutId}/></details>}
+      {workout.status === "cancelled" ? <p>This workout was cancelled by your coach.</p> : structured ? <ClientWorkoutPlayer workoutId={workout.id} title={clientWorkoutTitle(workout.title)} goal={workout.objective} duration={workout.estimated_duration_minutes} status={workout.status} exercises={exercises} substitutions={substitutions ?? []}/> : <section className={`${styles.panel} ${styles.clientWorkoutPanel}`}>
         <h2>Exercises</h2>
         <ol className={styles.clientExerciseList}>
           {exercises.map((exercise, index) => {
@@ -131,12 +130,12 @@ export default async function ClientWorkoutPage({
           })}
         </ol>
         <form action={completeWorkoutAction.bind(null, workout.id)} className={styles.finishForm}>
-          <button className={styles.action} disabled={!allComplete || workout.status === "completed"} type="submit">
-            {workout.status === "completed" ? "Workout complete" : "Complete workout"}
+          <button className={styles.action} type="submit">
+            Save Workout &amp; Score
           </button>
         </form>
       </section>}
-      <PreworkoutCheckin questions={questions ?? []} previousCount={previousCheckins ?? 0} workoutId={workoutId} />
+      {workout.status === "assigned" && questions?.length === 8 && questions.every(question => question.question_text && !/^Question\s+\d+$/i.test(question.question_text.trim())) && <details className={styles.operationCard}><summary>Optional gym check-in</summary><PreworkoutCheckin questions={questions} previousCount={previousCheckins ?? 0} workoutId={workoutId} /></details>}
     </DashboardShell>
   );
 }

@@ -192,7 +192,7 @@ test("three-client quality generation, Owner programming review and mobile worko
     while (await player.getByRole("button", { name: "Missed", exact: true }).count()) {
       const next = (await nextOpenSet(player)).getByRole("button", { name: "Missed", exact: true }); await next.click(); await expect(next).not.toBeVisible();
     }
-    await player.getByLabel("How difficult was today’s workout?").selectOption("3"); await player.getByLabel("Short feedback (optional)").fill("Disposable QA workout completed with honest modified/missed results."); await player.getByRole("button", { name: "Complete workout", exact: true }).click(); await expect(player.getByRole("status")).toContainText("Workout recorded");
+    await player.getByText("Add feedback",{exact:true}).click(); await player.getByLabel("How difficult was today’s workout?").selectOption("3"); await player.getByLabel("Short feedback (optional)").fill("Disposable QA workout completed with honest modified/missed results."); await player.getByRole("button", { name: "Save Workout & Score", exact: true }).click(); await expect(player.page().getByRole("heading",{name:"Session complete",exact:true})).toBeVisible();
     expect((await ordinary.from("workout_assignments").select("status").eq("id", assignments![0].id).single()).data?.status).toBe("completed");
     if(index===1) {
       await coach.goto(`/coach/clients/${account.id}/workouts/${assignments![0].id}`);
