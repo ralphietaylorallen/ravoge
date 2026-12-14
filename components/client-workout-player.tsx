@@ -9,6 +9,7 @@ import styles from "./workout-player.module.css";
 import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { useDemo } from "./demo-context";
 import { WorkoutAddSet } from "./workout-add-set";
+import { WorkoutEquipmentSummary } from "./workout-equipment-summary";
 
 type PlayerSet = { id: string; set_number: number; coach_added?: boolean; prescribed_reps?: number; prescribed_load?: number | null; prescribed_load_unit?: string | null; actual_reps: number | null; actual_load: number | null; actual_load_unit: string | null; actual_work_seconds: number | null; actual_distance: number | null; actual_rpe: number | null; client_result: string | null; completed_at: string | null; pain_reported: boolean; failure_notes: string | null };
 export type PlayerExercise = { id: string; exercise_name: string; sets: number; reps: number; load: number | null; load_unit?: string | null; load_prescription?: LoadPrescription | null; rest_seconds: number | null; notes: string | null; prescription_details: WorkoutProtocol | null; workout_sets: PlayerSet[]; exercise_library: { coach_cue: string | null; equipment_requirements: string[] } | null };
@@ -75,7 +76,8 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
   return <section className={styles.player} data-workout-status={status} aria-label="Ravoge workout player"><header className={styles.header}><span>RAVOGE · TRAIN WITH INTENT</span><p className={styles.title}>{title}</p><p>{goal ?? "Coach-approved training"} · {duration ? `About ${duration} minutes` : "Follow your Coach’s timing"}</p>
     {!preview && <><label>Workout progress<progress max={Math.max(1, plannedSets.length)} value={recorded}/></label><p>{recorded} / {plannedSets.length} planned sets recorded</p></>}
     {coach && status === "in_progress" && recorded > 0 && <p role="status">Saved progress · {recorded} planned {recorded === 1 ? "set" : "sets"} recorded.</p>}
-    {(!coach || preview) && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview ? (pending ? "Opening workout…" : "Workout Now") : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
+    {preview && <WorkoutEquipmentSummary requirements={exercises.map(exercise => exercise.exercise_library?.equipment_requirements)} />}
+    {(!coach || preview) && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview && pending ? "Starting workout…" : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
     {preview && state.message && <p role="status">{state.message}</p>}
     {!preview && !locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}
   </header><h3>Exercises</h3>
