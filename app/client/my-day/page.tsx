@@ -4,7 +4,9 @@ import { DashboardShell, dashboardStyles as styles } from "@/components/dashboar
 import { ActivityForm, DailyTotalForm, SleepScoreForm } from "@/components/client-log-forms";
 import { ClientLogHistory } from "@/components/client-log-history";
 import { activitySummary, logDate, recoverySummary, type ActivityEntry, type DailyTotal, type RecoveryEntry } from "@/lib/client-logs";
-import { clientWorkoutTitle } from "@/lib/client-display";
+import ui from "../client-home.module.css";
+import { clientWorkoutBrief } from "@/lib/client-workout-brief";
+import { clientDayLabel, clientWorkoutTitle } from "@/lib/client-display";
 import { requireRole } from "@/lib/auth";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
 
@@ -18,25 +20,18 @@ export default async function MyDayPage({searchParams}:{searchParams:Promise<{da
     supabase.from("client_daily_totals").select("log_date,calories,protein_grams").eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("log_date",date).maybeSingle(),
     supabase.from("client_activity_entries").select("id,log_date,activity_type,duration_minutes,distance,distance_unit,effort").eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("log_date",date).order("updated_at"),
     supabase.from("client_recovery_entries").select("id,log_date,workout_assignment_id,recovery_type,duration_minutes,water_temperature,temperature_unit,occurred_at,notes,felt_after").is("deleted_at",null).eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("log_date",date),
-    supabase.from("workout_assignments").select("id,title,status").eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("scheduled_date",date).order("created_at"),
+    supabase.from("workout_assignments").select("id,title,status,workout_exercises(exercise_name,prescription_details,sort_order)").eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("scheduled_date",date).neq("status","cancelled").order("created_at"),
     supabase.from("client_sleep_scores").select("score").eq("organization_id",membership.organization_id).eq("client_user_id",userId).eq("log_date",date).maybeSingle(),
   ]);
   const entries=(activity.data??[]) as ActivityEntry[];
   const unavailable=daily.error||activity.error||recovery.error||workouts.error;
   return <DashboardShell compact name={profile.data?.full_name ?? "Client"} gymName={organization.data?.name ?? "Ravoge gym"} role="client">
-    <div className={styles.pageHeading}>
-      <div>
-        <h1 className={styles.clientHeading}>My day</h1>
-        <p>Sleep, nutrition, activity and recovery.</p>
-      </div>
-    </div>
-    <form action="/client/my-day" className={`${styles.form} ${styles.dayDateForm}`}>
-      <label className={styles.field}>
-        Date
-        <input key={date} type="date" name="date" defaultValue={date} max={today} required />
-      </label>
-      <button className={styles.secondaryAction}>Open date</button>
-    </form>
+    <div className={ui.stack}>
+    <header className={ui.heading}>
+      <p className={styles.eyebrow}>{clientDayLabel(date, { weekday: "long", month: "long" })}</p>
+      <h1>My Day</h1>
+      <p className={ui.muted}>Log how you’re doing and see what’s planned.</p>
+    </header>
     {invalidDate && <p role="alert">Choose today or an earlier date. Showing today.</p>}
     <section id="sleep" className={styles.operationCard}>
       <h3>Sleep</h3>
@@ -61,18 +56,36 @@ export default async function MyDayPage({searchParams}:{searchParams:Promise<{da
         </details>
       </section>
       <section className={styles.operationCard}>
-        <h3>Recovery &amp; workouts</h3>
+        <h3>Recovery</h3>
         {((recovery.data ?? []) as RecoveryEntry[]).map(entry => <p key={entry.id}>
           {recoverySummary(entry)} · <Link href={`/client/workouts/${entry.workout_assignment_id}#recovery`}>Edit recovery</Link>
         </p>)}
         {!recovery.data?.length && <p>Recovery: Not logged</p>}
-        {workouts.data?.map(workout => <p key={workout.id}>
-          <Link href={`/client/workouts/${workout.id}${workout.status === "completed" ? "#recovery" : ""}`}>
-            {clientWorkoutTitle(workout.title)} · {workout.status.replaceAll("_", " ")}
-          </Link>
-        </p>)}
       </section>
     </>}
+    <section className={ui.surface} aria-labelledby="my-day-training">
+      <h2 id="my-day-training">Training</h2>
+      {!workouts.error && !workouts.data?.length && <p className={ui.muted}>No workout on this date.</p>}
+      {workouts.data?.map(workout => {
+        const brief = clientWorkoutBrief([...workout.workout_exercises].sort((a,b) => a.sort_order-b.sort_order));
+        return <article key={workout.id}>
+          <h3>{clientWorkoutTitle(workout.title)}</h3>
+          {brief && <p>{brief.label} · {brief.highlights}</p>}
+          <Link className={styles.action} href={`/client/workouts/${workout.id}`}>
+            {workout.status === "completed" ? "See workout score" : workout.status === "in_progress" ? "Resume workout" : "Open workout"}
+          </Link>
+        </article>;
+      })}
+      <Link className={ui.quietLink} href="/client/workouts">View all workouts</Link>
+    </section>
+    <details className={styles.operationCard} open={Boolean(query.date)}>
+      <summary>Choose another date</summary>
+      <form action="/client/my-day" className={`${styles.form} ${styles.dayDateForm}`}>
+        <label className={styles.field}>Date<input key={date} type="date" name="date" defaultValue={date} max={today} required /></label>
+        <button className={styles.secondaryAction}>Open date</button>
+      </form>
+    </details>
     <ClientLogHistory supabase={supabase} organizationId={membership.organization_id} clientId={userId} clientView />
+    </div>
   </DashboardShell>;
 }

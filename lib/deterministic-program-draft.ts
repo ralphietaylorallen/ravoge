@@ -58,7 +58,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
     function pick(preferred: string[], compatible: (candidate: Candidate) => boolean, main = false) {
       const ranked = available.filter(candidate => !used.has(candidate.id) && compatible(candidate)).map(candidate => {
         const fromPlan = preferred.includes(aliases.get(candidate.id)!);
-        const recentCost = recent.reduce((cost, draft, index) => cost + (draft.has(candidate.id) ? 4 - index : 0), 0);
+        const recentCost = recent.reduce((cost, draft, index) => cost + (draft.has(candidate.id) ? 8 - index * 2 : 0), 0);
         const score = (fromPlan ? 18 : 0) + (sourceByExercise.has(candidate.id) ? 6 : 0) + coachPreference(candidate.id)
           + (main && proven.has(candidate.id) ? 8 : 0) - (main ? 0 : recentCost)
           + (recovery && candidate.difficulty === "beginner" ? 4 : 0) + variation(String(attempt), [candidate.id]) * (attempt + 1);
@@ -102,7 +102,7 @@ export function generateProgramDraft(input: GenerationInput, coachPreference: (i
       const restSeconds = warm ? 20 : last || usePair && index === 2 ? 0 : index === 2 || index === 3 && usePair ? 110 : 70;
       return { exerciseKey: aliases.get(candidate.id)!, protocol, sets,
         reps: measurement === "reps" ? Math.min(index === 2 ? anchorReps : index === 3 ? 6 : 10, candidate.repMax ?? 20) : 1,
-        restSeconds, notes: warm || last ? "Keep the pace easy and pause as needed." : "Confirm technique and an appropriate load during review.",
+        restSeconds, notes: warm || last ? "Use an easy conversational pace. Slow down if you can’t speak in full sentences." : "Use controlled technique at the prescribed effort.",
         reason: warm ? "Prepare for the movement demands of this session." : last ? "Close the session with a manageable effort." : "Supports the emphasis and current training phase." };
     });
     if (!fitProgramTime(rows, input.scheduledDurationMinutes, longerRecovery)) continue;

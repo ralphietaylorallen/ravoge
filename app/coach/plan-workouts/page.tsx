@@ -3,6 +3,7 @@ import Link from "next/link";
 import { bookedWorkoutDuration, bookingWorkoutSlot, coachClientIntakeHref, scheduledWorkoutTitle } from "@/lib/coach-workday";
 import { DashboardShell, dashboardStyles as styles } from "@/components/dashboard-shell";
 import { PlanWorkoutForm, type SavedPlannerExercise } from "@/components/plan-workout-form";
+import { GenerateWorkoutWeeks } from "@/components/generate-workout-weeks";
 import { GeneratePlannedWorkoutForm } from "@/components/generate-planned-workout-form";
 import { requireRole } from "@/lib/auth";
 import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone, localDateStartIso, localWeekStartDate, shiftLocalDate } from "@/lib/timezone";
@@ -64,7 +65,7 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
     usesSavedWorkout ? supabase.rpc("get_saved_workout_planner_preview", {
       target_gym_id: gym, target_client_id: selected.id, target_rotation: rotation,
     }).abortSignal(AbortSignal.timeout(5000)) : null,
-    supabase.from("client_intakes").select("session_duration_minutes")
+    supabase.from("client_intakes").select("session_duration_minutes,preferred_training_days")
       .eq("organization_id", gym).eq("client_user_id", selected.id).order("version", { ascending: false }).limit(1).maybeSingle(),
   ]) : [null, null, null, null, null, null];
   const preview = savedPreview?.data as { title: string; sourceKind: "reviewed" | "raw"; exercises: SavedPlannerExercise[]; variationCount: number } | null | undefined;
@@ -99,6 +100,8 @@ export default async function CoachPlanWorkoutsPage({ searchParams }: {
           <GeneratePlannedWorkoutForm key={`${selected.id}:${date}:${time ?? ""}:${duration}`} clients={options}
             clientId={selected.id} date={date} time={generatorTime} duration={duration} today={today} timezone={timezone}
             manualPreference={manualPreference} />
+          <GenerateWorkoutWeeks key={selected.id} clientId={selected.id} today={today} firstDate={date} time={generatorTime}
+            duration={duration} preferredDays={intake?.data?.preferred_training_days ?? []} />
         </>}
         {!selected && options.length > 0 && <form method="get" className={workspace.clientPicker} aria-label="Choose a client plan">
           <input type="hidden" name="date" value={date} />

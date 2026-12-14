@@ -25,9 +25,9 @@ export default async function CoachProfilePage() {
       <section className={styles.panel}><h2>Profile details</h2>{profile && <ProfileDetailsForm defaults={profile} role="coach" />}</section>
     </div>
     <section className={styles.panel}>
-      <h2>My workout library</h2>
-      <p>Upload your workouts to guide the plans Ravoge generates for your clients.</p>
-      <Link className={styles.action} href="/coach/profile/workout-library">Open workout library</Link>
+      <h2>Add your personal style</h2>
+      <p>Paste or upload workouts you’ve written. Ravoge can use the exercises and formats you prefer when they fit a client’s plan.</p>
+      <Link className={styles.action} href="/coach/profile/workout-library">Add workout examples</Link>
     </section>
     <section className={styles.workspaceSection}><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Credentials</p><h3>Certifications</h3></div><p>Structured credentials for owner and assigned-client visibility. Ravoge does not externally verify them yet.</p></div>
       {certifications.length ? <ul className={styles.credentialList}>{certifications.map((certification) => <li key={certification.id}><div><strong>{certification.certification_name}</strong><span>{certification.issuing_organization}</span><small>{[certification.credential_number && `Credential ${certification.credential_number}`, certification.issue_date && `Issued ${certification.issue_date}`, certification.expiration_date && `Expires ${certification.expiration_date}`].filter(Boolean).join(" · ") || "Dates and credential number not supplied"}</small>{certification.notes && <p>{certification.notes}</p>}</div><MutationActionForm action={deleteCertificationAction.bind(null, certification.id)} confirmMessage={`Remove ${certification.certification_name}?`} label="Remove" /></li>)}</ul> : <p className={styles.empty}>No certifications added yet.</p>}

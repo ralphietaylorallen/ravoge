@@ -35,11 +35,14 @@ export async function completeWorkoutAction(workoutId: string) {
   const path = `/client/workouts/${workoutId}`;
   if (!UUID_PATTERN.test(workoutId)) redirect(`${path}?notice=not-available`);
 
-  const { error } = await supabase.rpc("set_workout_completion", {
-    is_completed: true,
-    target_workout_id: workoutId,
+  const { error } = await supabase.rpc("manage_quality_workout", {
+    target_workout_id: workoutId, intent: "finish", difficulty: null, feedback: null,
   });
-  if (error) redirect(`${path}?notice=finish-exercises`);
+  if (error) redirect(`${path}?notice=not-available`);
+
+  revalidatePath("/client/profile");
+  revalidatePath("/client/my-day");
+  revalidatePath("/client/workouts");
 
   revalidatePath("/client");
   revalidatePath(path);

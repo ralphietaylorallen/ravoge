@@ -1,4 +1,6 @@
 import "server-only";
+import { rowerTarget } from "./rower-target";
+import { trainingDayContext } from "./training-day-context";
 
 import type { WorkoutReadiness } from "@/lib/workout-readiness";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -9,7 +11,7 @@ import { type GenerationInput } from "@/lib/workout-generation";
 import { generateIntelligentWorkout } from "@/lib/workout-intelligence";
 
 import { buildClientTrainingProgram, isTrainingProgramGoal, PROGRAM_EXERCISE_COUNT, programSession, programSessionDecision, readClientTrainingProgram } from "@/lib/client-training-program";
-import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone } from "@/lib/timezone";
+import { DEFAULT_ORGANIZATION_TIMEZONE, localDateInTimeZone, shiftLocalDate } from "@/lib/timezone";
 import { ageFromBirthYear } from "@/lib/session-programming";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -152,10 +154,27 @@ export async function createGeneratedWorkoutDraft({
       sleepQuality: intake.data.sleep_quality ?? 3, stress: intake.data.stress_level ?? 3,
     }) : null);
   const draftDate = plannedFor?.date ?? sessionDate ?? today;
-  const completed = program && await supabase.from("workout_assignments").select("scheduled_date")
-    .eq("organization_id", organizationId).eq("client_user_id", clientId).eq("status", "completed")
-    .gte("scheduled_date", program.startsOn).lt("scheduled_date", draftDate)
-    .order("scheduled_date", { ascending: false }).limit(21).abortSignal(AbortSignal.timeout(5000));
+  const lastLogDate = draftDate < today ? draftDate : today;
+  const firstLogDate = shiftLocalDate(lastLogDate, -6)!;
+  const [completed, dailySleep, dailyNutrition, dailyActivity, dailyRecovery, rowingBaseline] = await Promise.all([
+    program && supabase.from("workout_assignments").select("scheduled_date")
+      .eq("organization_id", organizationId).eq("client_user_id", clientId).eq("status", "completed")
+      .gte("scheduled_date", program.startsOn).lt("scheduled_date", draftDate)
+      .order("scheduled_date", { ascending: false }).limit(21).abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("client_sleep_scores").select("log_date,score").eq("organization_id", organizationId)
+      .eq("client_user_id", clientId).gte("log_date", firstLogDate).lte("log_date", lastLogDate).order("log_date").abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("client_daily_totals").select("log_date,calories,protein_grams").eq("organization_id", organizationId)
+      .eq("client_user_id", clientId).gte("log_date", firstLogDate).lte("log_date", lastLogDate).order("log_date").abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("client_activity_entries").select("log_date,activity_type,duration_minutes,effort").eq("organization_id", organizationId)
+      .eq("client_user_id", clientId).gte("log_date", firstLogDate).lte("log_date", lastLogDate).order("log_date", { ascending: false }).limit(40).abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("client_recovery_entries").select("log_date,recovery_type,duration_minutes").eq("organization_id", organizationId)
+      .eq("client_user_id", clientId).gte("log_date", firstLogDate).lte("log_date", lastLogDate).is("deleted_at", null)
+      .order("log_date", { ascending: false }).limit(20).abortSignal(AbortSignal.timeout(5000)),
+    supabase.from("client_intake_baselines").select("rower_pace_seconds_per_500m,rower_time_seconds,rower_distance_m")
+      .eq("intake_id", input.intakeId).abortSignal(AbortSignal.timeout(5000)).maybeSingle(),
+  ]);
+  const dailyContext = trainingDayContext(lastLogDate, draftDate, dailySleep.data ?? [],
+    dailyNutrition.data ?? [], dailyActivity.data ?? [], dailyRecovery.data ?? []);
   if (completed && completed.error) {
     await supabase.rpc("discard_incomplete_quality_draft", { target_prescription_id: data }).abortSignal(AbortSignal.timeout(5000));
     return { ok: false, status: 503, message: "Ravoge could not verify completed sessions for this program. Try again." };
@@ -169,6 +188,9 @@ export async function createGeneratedWorkoutDraft({
     loggedWork: ((input.history ?? []) as GenerationInput["history"]).some(workout => workout.status === "completed"
       && workout.exercises.some(exercise => (exercise.performance?.recorded ?? 0) > 0)),
   });
+  const rowing = rowingBaseline.data;
+  const rowingSplit = rowing?.rower_pace_seconds_per_500m ??
+    (rowing?.rower_distance_m >= 250 && rowing?.rower_time_seconds ? 500 * rowing.rower_time_seconds / rowing.rower_distance_m : null);
   const generationInput: GenerationInput = {
     ...input,
     requireGymProgramming,
@@ -178,6 +200,8 @@ export async function createGeneratedWorkoutDraft({
     todayReadiness: readiness,
     recentSessionContext: sessionContext.data,
     age: ageFromBirthYear(intake.data?.birth_year),
+    dailyContext,
+    rowingSplitSeconds: rowingSplit,
     coachWorkoutHistory: coachWorkoutHistory(edited),
     manualCoachPlans: manualPlans.data ?? [],
     recentDrafts: (recent.data ?? []).filter(row => Array.isArray(row.original_recommendation))
@@ -215,10 +239,17 @@ export async function createGeneratedWorkoutDraft({
       "A verified workout could not be created from compatible gym programming. Review the intake and gym references, then try again. No workout was assigned.";
     return { ok: false, status: retryable ? 503 : 409, canUseSavedWorkout: !trainingSession, message };
   }
+  const workout = { ...result.workout, exercises: result.workout.exercises.map(exercise => {
+    const candidate = generationInput.candidates.find(item => item.id === exercise.libraryExerciseId);
+    const protocol = exercise.protocol;
+    if (!candidate?.equipment.includes("rower") || protocol?.measurement !== "time") return exercise;
+    const notes = rowerTarget(rowingSplit, protocol.workSeconds ?? 0, protocol.targetRpe ?? exercise.targetRpe);
+    return notes ? { ...exercise, notes } : exercise;
+  }) };
   const { error: saveError } = await supabase.rpc("complete_pound_prescription", {
     target_prescription_id: data,
     expected_snapshot: input.snapshot,
-    proposed_workout: result.workout,
+    proposed_workout: workout,
     generation_details: {
       model: result.model,
       ...(generationInput.programSession ? { programSession: generationInput.programSession } : {}),

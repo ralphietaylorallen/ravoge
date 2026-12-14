@@ -18,8 +18,8 @@ export async function saveResourceAction(id: string | null, kind: "equipment" | 
   const min = number("minWeightLb"), max = number("maxWeightLb");
   const sizes = parseWeightSizes(String(form.get("weightSizesLb") ?? ""));
   validateWeightRange(min, max, sizes);
-  if (form.get("pairsConfirmed") === "yes" && (sizes?.length ?? 0) > 16) return { status: "error", message: "Use at most 16 confirmed paired plate sizes." };
-  if (form.get("pairsConfirmed") === "yes" && (!sizes?.length || quantity !== null && quantity < sizes.length * 2)) return { status: "error", message: "List the plate sizes before confirming pairs. A known plate quantity must cover two of each size; leave quantity blank if unknown." };
+  if (form.get("pairsConfirmed") === "yes" && (sizes?.length ?? 0) > 16) return { status: "error", message: "Use at most 16 confirmed paired sizes." };
+  if (form.get("pairsConfirmed") === "yes" && (!sizes?.length || quantity !== null && quantity < sizes.length * 2)) return { status: "error", message: "List the equipment sizes before confirming pairs. A known quantity must cover two of each size; leave quantity blank if unknown." };
   const { error } = await supabase.rpc("save_gym_resource_lb", {
     target_id: id, resource_kind: kind, resource_type: String(form.get("equipmentType") ?? ""), resource_name: name,
     resource_quantity: kind === "equipment" ? quantity : null, resource_length: kind === "facility" ? length : null,

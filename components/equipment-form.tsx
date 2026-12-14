@@ -47,7 +47,7 @@ export function EquipmentForm({ item, facility = false }: { item?: Resource; fac
           <label className={styles.field}><span>Maximum weight (lb)</span><input name="maxWeightLb" type="number" min="0.001" max="100000" step="0.001" defaultValue={item?.max_weight_lb ?? ""} /></label>
         </div>
         <label className={styles.field}><span>{equipmentType === "barbell" ? "Exact unloaded bar weights (lb)" : equipmentType === "plates" ? "Exact individual plate sizes (lb)" : "Exact available sizes (lb, optional)"}</span><input name="weightSizesLb" defaultValue={item?.weight_sizes_lb?.join(", ") ?? ""} placeholder={equipmentType === "plates" ? "2.5, 5, 10, 25, 35, 45" : "e.g. 35, 45"} /></label>
-        {equipmentType === "plates" && <label className={styles.checkboxLabel}><input name="pairsConfirmed" type="checkbox" value="yes" defaultChecked={item?.paired_sizes_confirmed ?? false} />I confirm at least one matching pair of every listed size (one pair per size is used for loading checks).</label>}
+        {["plates", "dumbbells"].includes(equipmentType) && <label className={styles.checkboxLabel}><input name="pairsConfirmed" type="checkbox" value="yes" defaultChecked={item?.paired_sizes_confirmed ?? false} />I confirm at least one matching pair of every listed size (one pair per size is used for loading checks).</label>}
       </fieldset>}
       <div className={styles.field}>
         <label htmlFor={`${prefix}-notes`}>Notes</label>

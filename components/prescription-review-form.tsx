@@ -11,7 +11,7 @@ import styles from "./dashboard.module.css";
 import { defaultProtocol, estimateWorkoutSeconds, protocolTarget, type WorkoutProtocol } from "@/lib/workout-protocol";
 import { WorkoutProtocolFields } from "./workout-protocol-fields";
 import { roundedPercentageLoad, type WeightCapability } from "@/lib/equipment-weights";
-import { type LoadPrescription } from "@/lib/starting-load";
+import { startingLoadLabel, type LoadPrescription } from "@/lib/starting-load";
 import { useDemo } from "./demo-context";
 
 export type RecommendationExercise = {
@@ -49,7 +49,13 @@ function changedExerciseLoad(option?: ExerciseOption): LoadPrescription {
   const calibrationRequired = kind ? ["weighted", "carry", "sled"].includes(kind)
     : option?.equipment_requirements?.some(equipment => weightedEquipment.includes(equipment)) === true;
   return { semantics: option?.weight_semantics, basis: "Coach override", calibrationRequired,
-    explanation: calibrationRequired ? "Exercise changed — confirm this movement’s technique load before approval." : kind === "bodyweight" ? "Bodyweight" : kind === "band" ? "Select and record the band resistance." : "Review the time or distance target; no invented weight." };
+    explanation: calibrationRequired ? "Confirm a starting weight for the replacement exercise." : kind === "bodyweight" ? "Bodyweight" : "Use the prescribed target." };
+}
+
+function bandTarget(row: RecommendationExercise, option?: ExerciseOption) {
+  if (!option?.equipment_requirements?.includes("bands")) return "";
+  return row.bandResistance || row.loadPrescription?.bandResistance ||
+    (/assist/i.test(row.name) ? "Use enough band assistance for controlled reps" : "Start with a light band");
 }
 
 export function PrescriptionReviewForm({
@@ -143,18 +149,44 @@ export function PrescriptionReviewForm({
     }}>
       {quality && <input type="hidden" name="quality" value="yes"/>}
       <input type="hidden" name="draftRevision" value={revision}/>
-      <div className={styles.formColumns}>
-        {automaticTitle ? <input type="hidden" name="title" value={title} /> :
-          <div className={styles.field}><label htmlFor="review-title">Workout name</label><input defaultValue={title} id="review-title" maxLength={120} name="title" required /></div>}
-        <div className={styles.field}><label htmlFor="review-date">Assign date</label><input defaultValue={scheduledDate} id="review-date" name="scheduledDate" required type="date" readOnly={!!bookingId || lockedSchedule} /></div>
-        {scheduledTime && <label className={styles.field}>Time<input name="scheduledTime" type="time" defaultValue={scheduledTime} required readOnly={lockedSchedule} /></label>}
+      <div className={styles.reviewQuickActions}>
+        <span>{scheduledDate}{scheduledTime && ` · ${scheduledTime}`} · {scheduledDuration ?? duration} min</span>
+        <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
       </div>
-      {scheduledDuration ? <>
-        <input type="hidden" name="estimatedDurationMinutes" value={scheduledDuration} />
-        <p className={styles.formHint}>Scheduled for {scheduledDuration} minutes · Current estimate {estimatedMinutes} minutes</p>
-      </> : <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>}
-      <div className={styles.field}><label htmlFor="review-instructions">Coach instructions</label><textarea defaultValue={instructions} id="review-instructions" maxLength={4000} name="instructions" rows={3} /></div>
 
+      {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
+      <ol className={styles.draftOverview} aria-label="Workout at a glance">
+        {rows.map((row, index) => {
+          const block = programBlockLabel(row.protocol);
+          const option = exerciseOptions.find(exercise => exercise.id === row.libraryExerciseId);
+          const band = bandTarget(row, option);
+          return <li key={row.rowId}>
+            <div className={styles.exercisePrescription}>
+              {block && block !== programBlockLabel(rows[index - 1]?.protocol) && <small>{block}</small>}
+              <strong>{row.name}</strong>
+              <span>{protocolTarget(row.sets, row.reps, row.protocol, false)}{row.load !== null ? ` · ${startingLoadLabel(row.load, row.loadPrescription)}` : band ? ` · ${band}` : ""}</span>
+              {row.load === null && row.loadPrescription?.calibrationRequired && <small>Set a starting weight under Customize.</small>}
+            </div>
+          </li>;
+        })}
+      </ol>
+      <details className={styles.operationCard}>
+        <summary>Schedule and coach notes</summary>
+        <div className={styles.formColumns}>
+          {automaticTitle ? <input type="hidden" name="title" value={title} /> :
+            <div className={styles.field}><label htmlFor="review-title">Workout name</label><input defaultValue={title} id="review-title" maxLength={120} name="title" required /></div>}
+          <div className={styles.field}><label htmlFor="review-date">Assign date</label><input defaultValue={scheduledDate} id="review-date" name="scheduledDate" required type="date" readOnly={!!bookingId || lockedSchedule} /></div>
+          {scheduledTime && <label className={styles.field}>Time<input name="scheduledTime" type="time" defaultValue={scheduledTime} required readOnly={lockedSchedule} /></label>}
+        </div>
+        {scheduledDuration ? <>
+          <input type="hidden" name="estimatedDurationMinutes" value={scheduledDuration} />
+          <p className={styles.formHint}>Scheduled for {scheduledDuration} minutes · Current estimate {estimatedMinutes} minutes</p>
+        </> : <div className={styles.field}><label htmlFor="review-duration">Workout duration (minutes)</label><input defaultValue={duration} id="review-duration" name="estimatedDurationMinutes" min={quality ? 15 : 20} max={180} required type="number" /></div>}
+        <div className={styles.field}><label htmlFor="review-instructions">Coach instructions</label><textarea defaultValue={instructions} id="review-instructions" maxLength={4000} name="instructions" rows={3} /></div>
+
+      </details>
+      <details className={styles.operationCard}>
+        <summary>Customize exercises, loads and timing</summary>
       <div className={styles.exerciseHeader}><h3>Edit workout</h3><button className={styles.textAction} onClick={addExercise} type="button">+ Add exercise</button></div>
       <div className={styles.reviewList}>
         {rows.map((row, index) => {
@@ -174,21 +206,21 @@ export function PrescriptionReviewForm({
                 const id = event.target.value;
                 const fieldset = event.currentTarget.closest("fieldset")!;
                 fieldset.querySelector<HTMLInputElement>('[name="exerciseLoad"]')!.value = "";
-                setRows(current => current.map(ex => ex.rowId === row.rowId ? { ...ex, libraryExerciseId: id, name: exerciseOptions.find(option => option.id === id)?.name ?? ex.name, load: null, programmingSources: [], loadPrescription: changedExerciseLoad(exerciseOptions.find(option => option.id === id)) } : ex));
+                setRows(current => current.map(ex => ex.rowId === row.rowId ? { ...ex, libraryExerciseId: id, name: exerciseOptions.find(option => option.id === id)?.name ?? ex.name, bandResistance: null, load: null, programmingSources: [], loadPrescription: changedExerciseLoad(exerciseOptions.find(option => option.id === id)) } : ex));
               }}>
                 {exerciseOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
               </select>
             </div>
             <div className={styles.field}><label htmlFor={`review-sets-${row.rowId}`}>Sets</label><input defaultValue={row.sets} id={`review-sets-${row.rowId}`} max={100} min={1} name="exerciseSets" required type="number" /></div>
             {quality && row.protocol && row.protocol.measurement !== "reps" ? <input type="hidden" name="exerciseReps" value="1"/> : <div className={styles.field}><label htmlFor={`review-reps-${row.rowId}`}>Reps</label><input defaultValue={row.reps} id={`review-reps-${row.rowId}`} max={1000} min={1} name="exerciseReps" required type="number" /></div>}
-            {(option?.prescription_type === "bodyweight" || row.loadPrescription?.explanation === "Bodyweight") ? <div className={styles.field}><span>Bodyweight</span><input type="hidden" name="exerciseLoad" value=""/></div> : <div className={styles.field}><label htmlFor={`review-load-${row.rowId}`}>Load (lb){row.loadPrescription?.semantics === "each_hand" ? " per hand" : ""}</label><input defaultValue={loadInPounds(row.load, row.loadUnit) ?? ""} id={`review-load-${row.rowId}`} max={100000} min={0} name="exerciseLoad" required={requiresLoad && !demo}
+            {(option?.prescription_type === "band" || option?.prescription_type === "bodyweight" || row.loadPrescription?.explanation === "Bodyweight") ? <div className={styles.field}><span>{option?.prescription_type === "band" ? "Band resistance" : "Bodyweight"}</span><input type="hidden" name="exerciseLoad" value=""/></div> : <div className={styles.field}><label htmlFor={`review-load-${row.rowId}`}>Load (lb){row.loadPrescription?.semantics === "each_hand" ? " per hand" : ""}</label><input defaultValue={loadInPounds(row.load, row.loadUnit) ?? ""} id={`review-load-${row.rowId}`} max={100000} min={0} name="exerciseLoad" required={requiresLoad && !demo}
               aria-describedby={requiresLoad ? `review-load-help-${row.rowId}` : undefined} placeholder="Set starting weight" step="any" type="number" />
               {requiresLoad && <small id={`review-load-help-${row.rowId}`}>Confirm the starting load for {row.name}.
                 {sizes.length > 0 && ` Confirmed equipment sizes: ${sizes.slice(0, 12).join(", ")}${sizes.length > 12 ? ", …" : ""} lb.`}
               </small>}
               {row.loadPrescription && <div>{row.loadPrescription.coachReviewRequired && <p role="alert">Pain was recorded. Review before assigning; no automatic progression.</p>}</div>}
             </div>}
-            {option?.equipment_requirements?.includes("bands") ? <label className={styles.field}>Band resistance for {row.name}<input defaultValue={row.bandResistance ?? ""} name="bandResistance" maxLength={120} required placeholder="Coach-confirmed band level"/></label> : <input type="hidden" name="bandResistance" value=""/>}
+            {option?.equipment_requirements?.includes("bands") ? <label className={styles.field}>Band resistance for {row.name}<input key={row.libraryExerciseId} defaultValue={bandTarget(row, option)} name="bandResistance" maxLength={120} required /></label> : <input type="hidden" name="bandResistance" value=""/>}
             <div className={styles.reviewReason}><p>{protocolTarget(row.sets, row.reps, row.protocol, false)}</p><details><summary>Details / edit timing</summary>{row.loadPrescription && <p>{row.loadPrescription.explanation}</p>}
             <div className={styles.field}><label htmlFor={`review-reference-${row.rowId}`}>Coach-confirmed 1RM (lb, only for a percentage target)</label><input defaultValue={row.referenceLoadLb ?? ""} id={`review-reference-${row.rowId}`} name="referenceLoadLb" type="number" min="0.001" max="100000" step="0.001" />
               <button className={styles.textAction} type="button" onClick={event => {
@@ -213,15 +245,13 @@ export function PrescriptionReviewForm({
           </Fragment>;
         })}
       </div>
+      </details>
       <div className={styles.reviewFooter}>
-        <p>{demo?"Assigning sends this TEST workout to Client Demo only. No real client is changed.":"Assigning approves your changes and makes this workout visible to the client."}</p>
         {!demo && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-draft" formNoValidate onClick={()=>setIntent("save-draft")}>{pending && intent==="save-draft" ? "Saving draft…" : "Save Draft"}</button>}
-        <button className={styles.action} disabled={pending} type="submit" name="intent" value="assign" onClick={()=>setIntent("assign")}>{pending && intent==="assign" ? "Assigning…" : bookingId ? "Assign to booked session" : "Assign workout"}</button>
         {!demo && automaticTitle && <button className={styles.secondaryAction} disabled={pending} type="submit" name="intent" value="save-and-open" onClick={()=>setIntent("save-and-open")}>
           {pending && intent==="save-and-open" ? "Opening…" : "Assign and open in player"}
         </button>}
       </div>
-      {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
       {loadMessage && <p role="status">{loadMessage}</p>}
     </form>
   );

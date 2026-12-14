@@ -71,10 +71,9 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
   const retryHref = bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}` : `/${role}/workout-now?client=${clientId}`;
   return <DashboardShell compact gymName={organization?.name ?? "Ravoge gym"} name={coach?.full_name ?? "Coach"} role={role}>
     <Link className={styles.backLink} href={returnToPlan ? planHref : bookingId ? `/${role}/clients/${clientId}/sessions/${bookingId}${preparing ? "?mode=prepare" : ""}` : `/${role}/clients/${clientId}`}>{returnToPlan ? "← Back to Plan" : bookingId ? "← Back to session" : `← Back to ${client.full_name}`}</Link>
-    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Review generated workout</h2></div><p>Review the exercises and confirm any starting loads before assigning this workout.</p></div>
+    <div className={styles.pageHeading}><div><p className={styles.eyebrow}>{client.full_name}’s workout</p><h2>Review generated workout</h2></div><p>{scheduledDuration ?? prescription.estimated_duration_minutes} min · {programSession?.emphasis ?? prescription.objective}</p></div>
     {programSession && <div className={styles.notice}>
-      <p>{typeof programSession.phaseName === "string" ? programSession.phaseName : `Phase ${programSession.phase}`} · Week {programSession.week} · Session {programSession.day} · {programSession.emphasis}</p>
-      {typeof programSession.decision?.reason === "string" && <p>{programSession.decision.reason}</p>}
+      <p>{typeof programSession.phaseName === "string" ? programSession.phaseName : `Phase ${programSession.phase}`} · Week {programSession.week} · Session {programSession.day}</p>
     </div>}
     {fallback && <section className={styles.operationCard} role="status">
       <h3>Backup draft ready to review</h3>
@@ -86,7 +85,14 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
     {bookingId&&preparedBooking&&<p className={styles.notice}>Prepared for <Link href={`/${role}/clients/${clientId}/sessions/${bookingId}`}>{new Date(preparedBooking.starts_at).toLocaleString("en-US",{timeZone:preparedBooking.timezone,dateStyle:"full",timeStyle:"short"})}</Link>. The day-of-session readiness check is still required separately.</p>}
     {prescription.generation_context?.intakeReviewRequired&&<p role="alert">Intake updated. Generate a new workout before assigning.</p>}
     {role === "coach" && !!snapshot?.references.length && <p className={styles.profileMeta}>Gym workouts used · {snapshot.references.map(reference => reference.title).join("; ")}</p>}
-    <details className={styles.operationCard}><summary>Plan details</summary><section className={styles.rationalePanel}><div><span>Objective</span><strong>{prescription.objective}</strong></div><div><span>Duration</span><strong>{prescription.estimated_duration_minutes} minutes</strong></div><div><span>Volume intent</span><strong>{prescription.volume_intent}</strong></div><p>{poundsInText(prescription.rationale)}</p></section>
+    <PrescriptionReviewForm showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
+      scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
+      weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
+      duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={savedDraft?.exercises ?? recommendation}
+      prescriptionId={prescriptionId} scheduledDate={slot?.date ?? savedDraft?.scheduledDate ?? localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
+      title={role === "coach" && slot ? scheduledWorkoutTitle(slot.date, slot.time) : savedDraft?.title ?? prescription.title}
+      instructions={savedDraft?.instructions} draftRevision={Number(prescription.generation_context?.preparationRevision??0)} bookingId={bookingId} />
+    <details className={styles.operationCard}><summary>Plan details</summary>{programSession?.decision?.reason && <p>{programSession.decision.reason}</p>}<section className={styles.rationalePanel}><div><span>Objective</span><strong>{prescription.objective}</strong></div><div><span>Duration</span><strong>{prescription.estimated_duration_minutes} minutes</strong></div><div><span>Volume intent</span><strong>{prescription.volume_intent}</strong></div><p>{poundsInText(prescription.rationale)}</p></section>
     <section className={styles.operationCard} aria-label="Generation evidence">
       <h3>Why this draft</h3>
       {coachReview&&<><p>{coachReview.goalSupport}</p><h4>Your weekly structure</h4><ul>{coachReview.weeklyPlan.map(d=><li key={d.day}>Session {d.day}: {d.focus}</li>)}</ul><h4>Adaptations and next steps</h4><ul>{coachReview.injuryAdaptations.map(a=><li key={a}>{a}</li>)}</ul><p>Progress when: {coachReview.progression}</p><p>Reduce or stop when: {coachReview.regression}</p>{coachReview.unresolvedQuestions.length>0&&<><h4>Review with the Client</h4><ul>{coachReview.unresolvedQuestions.map(q=><li key={q}>{q}</li>)}</ul></>}</>}
@@ -106,18 +112,11 @@ export async function TrainerPrescriptionPage({ params, role="coach", searchPara
         {snapshot.weightCapabilities?.some(c=>!c.sizesLb?.length) && <p>Some equipment weights are unconfirmed. Confirm any starting load marked for review before assigning.</p>}</>}
     </section>
     </details>
-    {role === "coach" && (bookingId || !plannedDate) && <PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} />}
-    {role === "coach" && plannedDate && plannedTime && !bookingId && <GeneratePlannedWorkoutForm
+    {role === "coach" && (bookingId || !plannedDate) && <details className={styles.operationCard}><summary>Generate another draft</summary><PrepareSessionWorkout clientId={clientId} bookingId={bookingId} replaceDraftId={prescriptionId} /></details>}
+    {role === "coach" && plannedDate && plannedTime && !bookingId && <details className={styles.operationCard}><summary>Generate another draft</summary><GeneratePlannedWorkoutForm
       clients={[{ id: clientId, name: client.full_name }]} clientId={clientId} date={plannedDate} time={plannedTime.slice(0, 5)}
       today={localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
-      timezone={organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE} duration={scheduledDuration === 45 || scheduledDuration === 60 ? scheduledDuration : undefined} replaceDraftId={prescriptionId} />}
-    <PrescriptionReviewForm showProgramBlocks={!!programSession} automaticTitle={role === "coach"}
-      scheduledTime={role === "coach" ? slot?.time.slice(0, 5) : undefined} lockedSchedule={!!slot}
-      weightCapabilities={snapshot?.weightCapabilities} quality={prescription.engine_version.startsWith("prescription-v0.4-")} clientId={clientId}
-      duration={savedDraft?.duration ?? prescription.estimated_duration_minutes} scheduledDuration={scheduledDuration} exerciseOptions={exerciseOptions} exercises={savedDraft?.exercises ?? recommendation}
-      prescriptionId={prescriptionId} scheduledDate={slot?.date ?? savedDraft?.scheduledDate ?? localDateInTimeZone(new Date(), organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE)}
-      title={role === "coach" && slot ? scheduledWorkoutTitle(slot.date, slot.time) : savedDraft?.title ?? prescription.title}
-      instructions={savedDraft?.instructions} draftRevision={Number(prescription.generation_context?.preparationRevision??0)} bookingId={bookingId} />
+      timezone={organization?.timezone ?? DEFAULT_ORGANIZATION_TIMEZONE} duration={scheduledDuration === 45 || scheduledDuration === 60 ? scheduledDuration : undefined} replaceDraftId={prescriptionId} /></details>}
     <details className={styles.operationCard}><summary>Advanced: programming details and evidence</summary>
       <p>Source: {prescription.generation_context?.sourceType ?? "global_library"}.</p>
       {snapshot && <><p>Gym-profile version: {snapshot.gymProfile?.version ?? "None"}. Gym references available: {snapshot.knowledgeCounts?.referenceEnabled ?? snapshot.publishedCount ?? 0}.</p>

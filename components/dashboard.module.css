@@ -937,3 +937,10 @@
 @media (max-width: 480px) {
   .shell[data-account-role="client"] .dayDateForm { grid-template-columns: minmax(0, 1fr); }
 }
+
+.reviewQuickActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.reviewQuickActions > span { color: var(--ui-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.draftOverview { display: grid; margin: 0; padding: 0; list-style: none; }
+.draftOverview > li { min-width: 0; border-top: 1px solid var(--ui-divider); padding: .7rem 0; }
+.draftOverview small { color: var(--ui-gold); }
+@media (max-width: 560px) { .reviewQuickActions > button { width: 100%; } }
