@@ -45,7 +45,7 @@ export async function DashboardShell({
   if (role === "coach") return <VisualTheme>
     <main className={workspace.coachShell} data-account-role="coach">
       <header className={workspace.coachTopBar}>
-        <Link href="/coach" className={workspace.coachBrand}>RAVOGE</Link>
+        <Link href="/coach" className={workspace.coachBrand} aria-label="Ravoge home">RAVOGE</Link>
         <DashboardNavigation items={navigation} role={role} accountActions={<>
           <div className={workspace.coachIdentity}><ProfilePhoto name={displayName} size="small" url={photo} />
             <span>{displayName}<small>{gymName}</small></span>

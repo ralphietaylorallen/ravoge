@@ -81,7 +81,7 @@ export function DashboardNavigation({ role, items, accountActions }: { role: str
         : <span>{item.label}</span>}
     </Link>)}
     {tools.length > 0 && <details ref={toolsMenu} className={workspace.tools} data-active={tools.some(item => isActive(item.href)) || undefined}>
-      <summary>More <span aria-hidden="true">⌄</span></summary>
+      <summary><span>More</span> <span aria-hidden="true">⌄</span></summary>
       <div className={workspace.toolsLinks}>{tools.map(item => <Link aria-current={isActive(item.href) ? "page" : undefined} href={item.href} key={item.href}
         onClick={() => { if (toolsMenu.current) toolsMenu.current.open = false; }}>
         <NavigationIcon className={styles.navGlyph} href={item.href} />{item.label}

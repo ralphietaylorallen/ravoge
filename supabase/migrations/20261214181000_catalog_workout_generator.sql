@@ -308,7 +308,7 @@ begin
           'restSeconds',n_rest,'notes',coalesce(e.coach_cue,''),'reason','Approved catalog movement matched to the session and current intake.',
           'protocol',jsonb_build_object('block',block,'format',case when section='conditioning' and measure<>'reps' then 'interval' else 'straight' end,
             'group',label,'measurement',measure,'workSeconds',case when measure='time' then seconds end,
-            'distance',case when measure='distance' then case when 'turf'=any(e.equipment_requirements) then least(15,floor(lane)) else 100 end end,
+            'distance',case when measure='distance' then case when 'turf'=any(e.equipment_requirements) then least(15,floor(lane)) when section='conditioning' then 100 else 20 end end,
             'distanceUnit','meters','intervalSeconds',null,'blockDurationSeconds',null,'percentageLoad',null,
             'perSide',e.laterality='unilateral','targetRpe',effort,'substitutionIds','[]'::jsonb),'section',section));
       end loop;
@@ -335,12 +335,25 @@ begin
         or x->>'section' in ('strength','accessory');
     n:=greatest(0,ceil((target_seconds*0.82-total_seconds)/greatest(1,divisor)))::integer;
     select jsonb_agg(case when x->>'section'='conditioning' and x->'protocol'->>'measurement'='time' then
-      jsonb_set(x,'{protocol,workSeconds}',to_jsonb(least(720,(x->'protocol'->>'workSeconds')::integer+n)))
+      jsonb_set(x,'{protocol,workSeconds}',to_jsonb(least(1100,(x->'protocol'->>'workSeconds')::integer+n)))
       when x->>'section' in ('strength','accessory') then
       jsonb_set(x,'{restSeconds}',to_jsonb(least(210,(x->>'restSeconds')::integer+n))) else x end order by idx)
     into rows from jsonb_array_elements(rows) with ordinality a(x,idx);
   end if;
   total_seconds:=private.quality_duration_seconds(rows);
+  if total_seconds>target_seconds then
+    select sum((x->>'sets')::integer) into divisor from jsonb_array_elements(rows) x
+      where (x->>'section'='conditioning' and x->'protocol'->>'measurement'='time')
+        or x->>'section' in ('strength','accessory');
+    n:=ceil((total_seconds-target_seconds)/greatest(1,divisor))::integer;
+    select jsonb_agg(case when x->>'section'='conditioning' and x->'protocol'->>'measurement'='time' then
+      jsonb_set(x,'{protocol,workSeconds}',to_jsonb(greatest(30,(x->'protocol'->>'workSeconds')::integer-n)))
+      when x->>'section' in ('strength','accessory') then jsonb_set(x,'{restSeconds}',
+        to_jsonb(greatest(case when x->>'section'='strength' then 60 else 30 end,(x->>'restSeconds')::integer-n)))
+      else x end order by idx)
+    into rows from jsonb_array_elements(rows) with ordinality a(x,idx);
+    total_seconds:=private.quality_duration_seconds(rows);
+  end if;
   if total_seconds>target_seconds or total_seconds<target_seconds*0.65 then
     raise exception 'The available exercises do not fit this duration. Change the duration or sections.' using errcode='P4103';
   end if;

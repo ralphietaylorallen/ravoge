@@ -1,4 +1,6 @@
 begin;
+create temporary table recorded_coach_set(id uuid primary key);
+grant select,insert on recorded_coach_set to authenticated;
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
 ('d1000000-0000-4000-8000-000000000001','authenticated','authenticated','ui-owner@example.test',crypt('TestPass123!',gen_salt('bf')),now(),'{}','{"full_name":"UI Owner"}',now(),now()),
 ('d1000000-0000-4000-8000-000000000002','authenticated','authenticated','ui-coach@example.test',crypt('TestPass123!',gen_salt('bf')),now(),'{}','{"full_name":"UI Coach"}',now(),now()),
@@ -28,6 +30,7 @@ do $$ declare w uuid; s uuid; outcome text; checkin uuid; begin
   checkin:=public.record_coach_preworkout_checkin('d1000000-0000-4000-8000-000000000003',null,w,'[{"position":1,"answer":5},{"position":2,"answer":5},{"position":3,"answer":5},{"position":4,"answer":5},{"position":5,"answer":5},{"position":6,"answer":5},{"position":7,"answer":5},{"position":8,"answer":5}]');
   if (select count(*) from public.preworkout_checkin_answers where checkin_id=checkin and question_id is not null and question_version=1)<>8 then raise exception 'Question identity/version snapshots missing'; end if;
   perform public.save_coach_workout_session(w,'Finished with one failed set',45,true);
+  insert into recorded_coach_set values(s);
   if not exists(select 1 from public.workout_assignments where id=w and status='completed' and execution_duration_minutes=45) then raise exception 'Completion summary missing'; end if;
   begin perform public.record_coach_workout_set(s,'complete',8,60,null,null); raise exception 'Completed workout was silently edited'; exception when others then if sqlerrm='Completed workout was silently edited' then raise; end if; end;
 end $$;
@@ -45,8 +48,8 @@ select set_config('request.jwt.claim.sub','d1000000-0000-4000-8000-000000000003'
 do $$ declare s uuid; begin
   if exists(select 1 from public.list_other_assigned_clients_for_coach()) then raise exception 'Client read the Coach directory'; end if;
   if (select count(*) from public.get_my_assigned_coach())<>1 or not exists(select 1 from public.get_my_assigned_coach() where coach_user_id='d1000000-0000-4000-8000-000000000002') then raise exception 'Client assigned Coach card is missing or incorrect'; end if;
-  select id into s from public.workout_sets limit 1;
-  if s is null then raise exception 'Client cannot read own outcomes'; end if;
+  select id into strict s from recorded_coach_set;
+  if exists(select 1 from public.workout_sets where id=s) then raise exception 'Client read private coach outcomes'; end if;
   begin perform public.record_coach_workout_set(s,'complete',12,80,null,null); raise exception 'Client changed Coach outcomes'; exception when others then if sqlerrm='Client changed Coach outcomes' then raise; end if; end;
   begin update public.workout_sets set prescribed_reps=99 where id=s; raise exception 'Client altered target'; exception when insufficient_privilege then null; end;
 end $$;
