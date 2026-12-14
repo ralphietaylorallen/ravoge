@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActiveMembership, getVerifiedUser } from "@/lib/auth";
 import { createGeneratedWorkoutDraft } from "@/lib/create-workout-draft";
+import { isGeneratedWorkoutDuration } from "@/lib/planned-workout-duration";
 import { validLocalDate } from "@/lib/coach-availability";
 
 export const runtime = "nodejs";
@@ -24,20 +25,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ cli
     return reply({ error: "Choose a valid date and time." }, 400);
   }
   const durationMinutes = body.durationMinutes;
-  if (durationMinutes !== undefined && durationMinutes !== 45 && durationMinutes !== 60) {
+  if (durationMinutes !== undefined && !isGeneratedWorkoutDuration(durationMinutes)) {
     return reply({ error: "Choose a 45- or 60-minute session." }, 400);
+  }
+  const replaceDraftId = body.replaceDraftId;
+  if (replaceDraftId !== undefined && (typeof replaceDraftId !== "string" || !/^[0-9a-f-]{36}$/i.test(replaceDraftId))) {
+    return reply({ error: "Reopen the draft before generating another workout." }, 400);
   }
   if (body.anotherSavedWorkout !== true) {
     const result = await createGeneratedWorkoutDraft({ clientId, requireGymProgramming: true, organizationId: membership.organization_id,
       plannedFor: { date: body.date, time: body.time, ...(durationMinutes ? { durationMinutes } : {}) },
-      ...(body.regenerate === true ? { regenerate: true } : {}), supabase, userId });
+      ...(replaceDraftId ? { replaceDraftId } : {}), supabase, userId });
     if (result.ok) {
       const base = `/coach/clients/${clientId}`;
       const query = new URLSearchParams({ mode: "plan" });
       if (result.generationIssue) query.set("generationIssue", result.generationIssue);
       return reply({ url: result.workoutId ? `${base}/workouts/${result.workoutId}` : `${base}/prescriptions/${result.prescriptionId}?${query}` }, result.workoutId || result.reused ? 200 : 201);
     }
-    if (!result.canUseSavedWorkout || (!result.needsInitialIntake && (durationMinutes || body.regenerate === true))) {
+    if (!result.canUseSavedWorkout || (!result.needsInitialIntake && (durationMinutes || replaceDraftId))) {
       return reply({ error: result.message, requiresIntakeReview: result.intakeReviewRequired === true }, result.status);
     }
   }

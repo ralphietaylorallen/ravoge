@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { unstable_rethrow } from "next/navigation";
 import { saveClientIntakeAction, type IntakeActionState } from "@/app/coach/actions";
 
 import { poundsInputFromCanonical } from "@/lib/weight-units";
@@ -104,6 +104,7 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
   });
   const [review,setReview]=useState<[string,string][]>([]);
   const formRef=useRef<HTMLFormElement>(null);
+  const submissionId = useRef<string | null>(null);
   const restored=useRef(false);
   useEffect(()=>{
     if(!demo||restored.current||!formRef.current)return;
@@ -118,7 +119,14 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
   const steps=["Your goals","Body map","Movement review","Strength tests","Conditioning","InBody","Review & save"];
   function go(next:number) { if(next===6&&formRef.current) setReview([...new FormData(formRef.current).entries()].filter(([key,value])=>typeof value==="string"&&value!==""&&!key.startsWith("$")).map(([key,value])=>[key,String(value)])); setStep(next); }
   const saveForClient = demo?.saveIntake ?? saveClientIntakeAction.bind(null, clientId);
-  const [state, action, pending] = useActionState<IntakeActionState, FormData>(saveForClient, { status: "idle" });
+  const [state, action, pending] = useActionState<IntakeActionState, FormData>(async (previous, answers) => {
+    try {
+      return await saveForClient(previous, answers);
+    } catch (error) {
+      unstable_rethrow(error);
+      return { status: "error", message: "Connection interrupted. Your answers are still here. Save again to confirm this intake." };
+    }
+  }, { status: "idle" });
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || step !== 6) return;
@@ -135,6 +143,10 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
       return;
     }
     const answers = new FormData(form);
+    if (!demo) {
+      submissionId.current ??= crypto.randomUUID();
+      answers.set("submissionId", submissionId.current);
+    }
     startTransition(() => action(answers));
   }
   const trainingProgram = readClientTrainingProgram(defaults.custom_fields);
@@ -271,9 +283,6 @@ export function IntakeForm({ clientId, defaults = {}, baseline, inbody, inbodyDa
       <button className={styles.action} hidden={step!==6} disabled={pending} type="submit">{pending ? "Saving intake…" : "Save intake"}</button>
       {state.message && <p className={`${styles.notice} ${state.status === "error" ? styles.error : ""}`} role="status">{state.message}</p>}
     </form>
-    {!demo && state.status === "success" && state.reviewPending && <div className={styles.quickActions} aria-label="After intake">
-      <Link href="#training-restrictions">Review training restrictions</Link>
-    </div>}
     </>
   );
 }

@@ -75,11 +75,33 @@ do $$ declare w uuid;s uuid;shared uuid;again uuid;revision uuid; begin
  perform public.ensure_completed_session_report(w);
  if not exists(select 1 from jsonb_array_elements(public.get_session_report_week(w)->'completed') c where c->>'id'=w::text) then raise exception 'Gym-week completed sessions missing'; end if;
  if (select count(*) from public.workout_session_reports where workout_assignment_id=w)<>1 then raise exception 'Completion report duplicated'; end if;
+ if not exists(select 1 from public.workout_session_reports where workout_assignment_id=w and score_version='workout-completion-v3' and score_snapshot->>'value'='96') then raise exception 'Coach completion did not persist 96'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000003',true);
 do $$ begin
  if (select count(*) from public.client_progress_report_shares)<>2 then raise exception 'Client missing shared snapshots'; end if;
  if (select count(*) from public.workout_session_reports)<>2 then raise exception 'Client missing completed report'; end if;
+end $$;
+reset role;
+insert into public.workout_exercises(workout_assignment_id,exercise_name,sets,reps,sort_order,prescription_details) values
+('bd200000-0000-4000-8000-000000000002','QA timed interval',1,1,0,'{"measurement":"time","workSeconds":60,"block":"strength"}'),
+('bd200000-0000-4000-8000-000000000002','QA distance',1,1,1,'{"measurement":"distance","distance":20,"block":"accessory"}'),
+('bd200000-0000-4000-8000-000000000002','QA skipped work',1,10,2,'{"measurement":"reps","block":"strength"}'),
+('bd200000-0000-4000-8000-000000000002','QA warm-up',1,5,3,'{"measurement":"reps","block":"warmup"}');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000003',true);
+do $$ declare w uuid:='bd200000-0000-4000-8000-000000000002'; r record; score jsonb; begin
+ for r in select s.id,e.sort_order from public.workout_sets s join public.workout_exercises e
+   on e.id=s.workout_exercise_id where e.workout_assignment_id=w loop
+  perform public.record_quality_workout_set(w,r.id,
+    case when r.sort_order in (2,3) then 'missed' else 'complete' end,
+    case r.sort_order when 0 then '{"seconds":55}'::jsonb when 1 then '{"distance":20}'::jsonb else '{}'::jsonb end);
+ end loop;
+ perform public.manage_quality_workout(w,'finish',3,null);
+ perform public.manage_quality_workout(w,'finish',3,null);
+ select score_snapshot into strict score from public.workout_session_reports where workout_assignment_id=w;
+ if score->>'value'<>'80' or score->'components'->'completion'->>'eligibleSets'<>'3'
+   or score->'components'->'completion'->>'modified'<>'1' then raise exception 'Client score did not reflect measured work'; end if;
 end $$;
 reset role;
 do $$ begin

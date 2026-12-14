@@ -7,7 +7,8 @@ import type { RecoveryEntry } from "./client-logs.ts";
 
 export const REPORT_VERSION = 1;
 export const COACH_COMPLETION_SCORE_VERSION = "coach-workout-completion-v2";
-export const isCoachCompletionScore = (version: string) => version === COACH_COMPLETION_SCORE_VERSION || version === "coach-workout-completion-v1";
+export const isWorkoutCompletionScore = (version: string) =>
+ version === "workout-completion-v3" || version === COACH_COMPLETION_SCORE_VERSION || version === "coach-workout-completion-v1";
 export const SCORE_VERSION = "session-execution-v0.1-pending";
 export type ReportSet = {
  id:string;set_number:number;prescribed_reps:number|null;prescribed_load:number|null;prescribed_load_unit:string|null;

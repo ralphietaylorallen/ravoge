@@ -314,7 +314,6 @@ export async function planWorkoutAction(
 export type IntakeActionState = {
   message?: string;
   status: "idle" | "error" | "success";
-  reviewPending?: boolean;
 };
 
 function commaList(value: FormDataEntryValue | null) {
@@ -336,6 +335,8 @@ export async function saveClientIntakeAction(
 ): Promise<IntakeActionState> {
   const { membership, supabase } = await requireRole("coach");
   if (!UUID_PATTERN.test(clientId)) return { message: "That client is not available.", status: "error" };
+  const submissionId = String(formData.get("submissionId") ?? "");
+  if (!UUID_PATTERN.test(submissionId)) return { status: "error", message: "Reload the intake form before saving." };
 
   const primaryGoal = INTAKE_GOALS.find(([goal]) => goal === formData.get("primaryGoal"))?.[0];
   let intakeContext;
@@ -473,13 +474,16 @@ export async function saveClientIntakeAction(
     sleepQuality,
     stress: stressLevel,
   });
-  const { data: intakeId, error } = await supabase.rpc("save_client_intake_v1", {
+  const { data: receipt, error } = await supabase.rpc("save_coach_intake", {
     baseline_payload: { ...baseline, pullupStrictReps: baseline.pullupStrictReps || null },
     inbody_payload: inbody,
     intake_payload: { ...payload, customFields: { ...payload.customFields, strengthAnchors, trainingProgram } },
     target_client_user_id: clientId,
+    target_organization_id: membership.organization_id,
+    submission_id: submissionId,
+    review_restrictions: formData.get("reviewRestrictions") === "yes",
   }).abortSignal(AbortSignal.timeout(10000));
-  if (error || !intakeId) {
+  if (error || typeof receipt?.intakeId !== "string") {
     console.warn("[Ravoge intake] save failed", { code: error?.code || "missing_intake_id" });
     const message = error?.message ?? "";
     return {
@@ -493,19 +497,11 @@ export async function saveClientIntakeAction(
     };
   }
 
-  const reviewed = formData.get("reviewRestrictions") === "yes";
-  const review = reviewed ? await supabase.rpc("confirm_intake_generation_safety", { target_intake_id: intakeId })
-    .abortSignal(AbortSignal.timeout(5000)) : null;
   revalidateClientIntake(clientId);
   revalidatePath("/client/profile");
-  if (reviewed && !review?.error) {
-    const query = new URLSearchParams({ client: clientId, notice: "intake-saved" });
-    if (sessionDurationMinutes === 45 || sessionDurationMinutes === 60) query.set("duration", String(sessionDurationMinutes));
-    redirect(`/coach/plan-workouts?${query}`);
-  }
-  return { status: "success", reviewPending: true,
-    message: review?.error ? "Intake and training plan saved. The restriction review needs another try."
-      : "Intake and 12-week training plan saved. Confirm training restrictions before generating a workout." };
+  revalidatePath("/client/profile/intake");
+  const query = new URLSearchParams({ tab: "intake", saved: receipt.intakeId });
+  redirect(`/coach/clients/${clientId}?${query}#intake-evaluation`);
 }
 
 function revalidateClientIntake(clientId: string) {
@@ -647,7 +643,9 @@ export async function approvePrescriptionAction(
       ? "The appointment length changed. Reopen the session to generate a fresh draft."
       : scheduledDuration && error.message === `Workout does not fit the scheduled ${scheduledDuration} minutes`
         ? `Adjust the exercise work and rest to fit the ${scheduledDuration}-minute session before assigning.`
-        : error.message === "Coach-added exercise is missing a compatible gym reference"
+        : error.message.includes("Calibration required")
+        ? "Confirm the starting load for every marked exercise, then assign again."
+      : error.message === "Coach-added exercise is missing a compatible gym reference"
           ? "An added exercise has no compatible gym reference. Choose a supported exercise or use the coach-built workout editor."
           : "The workout could not be assigned. Recheck equipment, constraints, and client access.";
     return { message, status: "error" };
@@ -662,12 +660,6 @@ export async function approvePrescriptionAction(
   revalidatePath("/client");
   revalidatePath("/client/schedule");
   if (membership.role === "coach") revalidatePath("/coach/workout-now");
-  if (membership.role === "coach" && formData.get("intent") === "assign" && (plannedSchedule || formData.get("returnToPlan") === "yes" || !bookedSessionId)) {
-    redirect(`/coach/plan-workouts?client=${clientId}&date=${scheduledDate}`);
-  }
-  if (membership.role === "coach" && formData.get("intent") !== "save-and-open" && formData.get("returnToSession") === "yes" && typeof bookedSessionId === "string" && UUID_PATTERN.test(bookedSessionId)) {
-    redirect(`/coach/clients/${clientId}/sessions/${bookedSessionId}?mode=prepare`);
-  }
   const quickMode = membership.role === "coach" && formData.get("intent") === "save-and-open" ? "?mode=now" : "";
   redirect(typeof assignedWorkoutId === "string" && UUID_PATTERN.test(assignedWorkoutId) ? `/${membership.role}/clients/${clientId}/workouts/${assignedWorkoutId}${quickMode}` : `/${membership.role}/clients/${clientId}?notice=prescription-assigned`);
 }

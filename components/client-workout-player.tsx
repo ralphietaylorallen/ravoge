@@ -74,6 +74,7 @@ export function ClientWorkoutPlayer({ workoutId, title, goal, duration, status, 
   const next = orderedPlayerSets(exercises).find(({ set }) => !recordedIds.has(set.id));
   return <section className={styles.player} data-workout-status={status} aria-label="Ravoge workout player"><header className={styles.header}><span>RAVOGE · TRAIN WITH INTENT</span><p className={styles.title}>{title}</p><p>{goal ?? "Coach-approved training"} · {duration ? `About ${duration} minutes` : "Follow your Coach’s timing"}</p>
     {!preview && <><label>Workout progress<progress max={Math.max(1, plannedSets.length)} value={recorded}/></label><p>{recorded} / {plannedSets.length} planned sets recorded</p></>}
+    {coach && status === "in_progress" && recorded > 0 && <p role="status">Saved progress · {recorded} planned {recorded === 1 ? "set" : "sets"} recorded.</p>}
     {(!coach || preview) && <form action={action}><button className={styles.primary} name="intent" value="start" disabled={locked || pending}>{preview ? (pending ? "Opening workout…" : "Workout Now") : status === "assigned" ? "Start workout" : locked ? "Workout closed" : "Continue workout"}</button></form>}
     {preview && state.message && <p role="status">{state.message}</p>}
     {!preview && !locked && next && <a className={styles.next} href={`#player-set-${next.set.id}`}>Next: {next.exercise.exercise_name} · {next.set.coach_added ? "Extra set" : ["superset", "circuit", "stations", "emom", "rounds"].includes(next.exercise.prescription_details?.format ?? "") ? "Round / visit" : "Set"} {next.set.set_number}</a>}

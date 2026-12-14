@@ -5,7 +5,7 @@ import { coachClientIntakeHref } from "@/lib/coach-workday";
 import { useRouter } from "next/navigation";
 import styles from "./dashboard.module.css";
 
-export function PrepareSessionWorkout({ clientId, bookingId, regenerate = false }: { clientId: string; bookingId?: string; regenerate?: boolean }) {
+export function PrepareSessionWorkout({ clientId, bookingId, replaceDraftId }: { clientId: string; bookingId?: string; replaceDraftId?: string }) {
   const router = useRouter();
   const [pending,setPending] = useState(false);
   const [error,setError] = useState("");
@@ -16,7 +16,7 @@ export function PrepareSessionWorkout({ clientId, bookingId, regenerate = false 
     try {
       const endpoint = bookingId ? `sessions/${bookingId}/workout` : "workouts/generate";
       const response = await fetch(`/api/coach/clients/${clientId}/${endpoint}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regenerate }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regenerate: !!replaceDraftId, replaceDraftId }),
       });
       const result = await response.json();
       if (!response.ok || !result.url) {
@@ -29,8 +29,8 @@ export function PrepareSessionWorkout({ clientId, bookingId, regenerate = false 
     finally { setPending(false); }
   }
   return <div className={styles.form}>
-    {!regenerate && <p className={styles.formHint}>Generate from the client’s intake, goals, equipment, and training history. Then review and save the workout for this appointment.</p>}
-    <button type="button" className={styles.action} disabled={pending} onClick={() => void generate()}>{pending ? "Generating…" : regenerate ? "Generate Another Draft" : "Generate Workout"}</button>
+    {!replaceDraftId && <p className={styles.formHint}>Generate from the client’s intake, goals, equipment, and training history. Then review and save the workout for this appointment.</p>}
+    <button type="button" className={styles.action} disabled={pending} onClick={() => void generate()}>{pending ? "Generating…" : replaceDraftId ? "Generate Another Draft" : "Generate Workout"}</button>
     {pending && <p role="status">Preparing this session’s workout. This can take up to a minute.</p>}
     {error && <p className={`${styles.notice} ${styles.error}`} role="alert">{error}</p>}
     {requiresIntakeReview && <Link className={styles.secondaryAction} href={coachClientIntakeHref(clientId)}>Open Client Intake</Link>}

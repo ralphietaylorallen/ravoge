@@ -37,7 +37,7 @@ export default async function ClientIntakePage() {
     supabase.from("profiles").select("full_name,preferred_name").eq("id", userId).single(),
     supabase.from("organizations").select("name,timezone").eq("id", gym).single(),
     supabase.from("client_intakes").select(`
-      id, completed_at, primary_goal, secondary_goal, birth_year, experience_level, training_years,
+      id, version, completed_at, primary_goal, secondary_goal, birth_year, experience_level, training_years,
       recent_consistency, training_frequency_goal, preferred_training_days, session_duration_minutes,
       preferred_exercises, avoided_exercises, sleep_quality, stress_level, recovery_perception,
       soreness_fatigue, current_injuries, movement_limitations, pain_areas, movements_to_avoid,
@@ -70,9 +70,10 @@ export default async function ClientIntakePage() {
       <Link className={ui.quietLink} href="/client/profile">← Back to profile</Link>
       <header className={ui.heading}>
         <h1>Your intake</h1>
-        {savedDate && <p className={ui.muted}>Last saved {clientDayLabel(savedDate, { year: "numeric" })}</p>}
+        {savedDate && row && <p className={ui.muted}>Last saved {clientDayLabel(savedDate, { year: "numeric" })} · Version {row.version}</p>}
       </header>
       {intake.error ? <p role="alert">Your intake could not be loaded. Reload to try again.</p> : row ? <>
+        {(baseline?.error || measurements?.error || injuries?.error) && <p role="alert">Some intake details could not be loaded. Reload to try again.</p>}
         <div className={ui.intakeGrid}>
           <IntakeSection title="Goals" facts={[
             ["Primary goal", displayIntakeGoal(row.primary_goal)],
