@@ -31,6 +31,8 @@ insert into quality_ids values('rower',public.save_gym_resource(null,'equipment'
 select public.save_gym_resource((select id from quality_ids where kind='rower'),'equipment','rower','QA Rower',null,null,'yards',true,'Quantity unknown');
 select public.save_gym_resource(null,'equipment','ski_erg','QA SkiErg',null,null,'yards',true,null);
 insert into quality_ids values('turf',public.save_gym_resource(null,'facility','turf','QA Turf',null,25,'yards',true,null));
+-- The published station workout includes a medicine-ball throw.
+select public.save_gym_resource(null,'facility','open_training_area','QA Throwing Area',null,15,'meters',true,null);
 select pg_temp.assert_true((select count(*)=1 and bool_and(quantity is null) from public.organization_equipment where equipment_type='rower'),'Inventory update duplicated a historical ID or invented quantity');
 select pg_temp.assert_true((select usable_length=25 and length_unit='yards' from public.organization_facilities where id=(select id from quality_ids where kind='turf')),'Turf length was lost');
 
@@ -80,7 +82,11 @@ do $$ declare p uuid; input jsonb; proposed jsonb; details jsonb; begin
    'intelligence',jsonb_build_object('method','openai','cacheHit',false,'analysis',jsonb_build_object('objectives',jsonb_build_array('strength'),
      'priorityPatterns',jsonb_build_array('squat','hinge','horizontal_push'),'methods',jsonb_build_array('strength'),'preferredFormats',jsonb_build_array('straight'),'progression','technique_then_reps','intensityCeiling',6)));
  proposed:=jsonb_build_object('title','Mock validated review','rationale','Owner-approved strength structure adapted for isolated SQL verification.',
-   'durationMinutes',40,'exercises',input->'references'->0->'exercises');
+   'durationMinutes',40,'exercises',(input->'references'->0->'exercises') || (
+     select jsonb_build_array(jsonb_build_object('libraryExerciseId',id,'sets',2,'reps',8,'restSeconds',60,'load',null,
+       'notes','Controlled pulls.','reason','Balance the reviewed strength session.',
+       'protocol',pg_temp.protocol('reps','straight','','accessory')))
+     from public.exercise_library where organization_id is null and slug='band-row'));
  begin
    perform public.complete_pound_prescription(p,input->>'snapshot',proposed,jsonb_set(details,'{sourceReviewIds}',jsonb_build_array(gen_random_uuid())));
    raise exception 'Forged or cross-gym source credit accepted';

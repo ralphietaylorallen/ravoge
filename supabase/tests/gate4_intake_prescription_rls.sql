@@ -127,7 +127,12 @@ begin
   if first_recommendation @? '$[*] ? (@.name == "Seated Row")' then
     raise exception 'Unavailable cable equipment did not alter exercise selection';
   end if;
-  if not first_recommendation @? '$[*] ? (@.name == "Band Row")' then
+  if not exists (
+    select 1 from jsonb_array_elements(first_recommendation) recommendation
+    join public.exercise_library e on e.id = (recommendation->>'libraryExerciseId')::uuid
+    where e.movement_pattern = 'horizontal_pull'
+      and e.equipment_requirements <@ array['barbell','plates','squat_rack','bench','dumbbells','bands','bike']
+  ) then
     raise exception 'Available equipment substitution was not selected';
   end if;
 end $$;
@@ -164,7 +169,12 @@ begin
   if conditioning_recommendation = strength_recommendation then
     raise exception 'Primary goal did not affect prescription output';
   end if;
-  if not conditioning_recommendation @? '$[*] ? (@.name == "Bike Conditioning")' then
+  if not exists (
+    select 1 from jsonb_array_elements(conditioning_recommendation) recommendation
+    join public.exercise_library e on e.id = (recommendation->>'libraryExerciseId')::uuid
+    where e.movement_pattern = 'conditioning'
+      and e.equipment_requirements <@ array['barbell','plates','squat_rack','bench','dumbbells','bands','bike']
+  ) then
     raise exception 'Conditioning goal did not allocate available conditioning work';
   end if;
 end $$;
@@ -214,7 +224,7 @@ begin
   from public.generated_prescriptions prescription
   join gate4_test_prescriptions test on test.id = prescription.id
   where test.kind = 'strength-1';
-  edited := jsonb_set(original, '{0,sets}', '2'::jsonb);
+  edited := jsonb_set(original, '{0,sets}', to_jsonb(case when (original->0->>'sets')::int = 2 then 3 else 2 end));
   workout_id := public.approve_generated_prescription_v0(
     target_id, 'Coach Reviewed Foundation', 'Coach approved after review.', current_date, edited
   );

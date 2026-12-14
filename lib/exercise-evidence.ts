@@ -26,7 +26,7 @@ export function reviewedExerciseEvidence(input: GenerationInput): EvidenceCollec
   const age = generationAge(input);
   const intake = input.intakeAssessment?.movementObservations;
   if (reviewed.reviewDue || typeof age !== "number" || age < 18 || input.injurySpots?.length || input.todayReadiness?.hasPain ||
-      input.restrictions.hasInjuries || input.restrictions.hasPain || input.restrictions.hasLimitations ||
+      !input.restrictions || input.restrictions.hasInjuries || input.restrictions.hasPain || input.restrictions.hasLimitations ||
       Boolean(intake?.limitations || intake?.injuries || intake?.clinicianNotes)) return null;
 
   const [resistance, adultActivity, olderActivity, dietaryWeightLoss] = reviewed.sources;

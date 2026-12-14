@@ -47,6 +47,7 @@ export function generationSaveIssue(message: string) {
   const known = ["Invalid training analysis", "Invalid training analysis lists", "Invalid training intensity", "Unapproved training analysis value",
     "Invalid source credits", "Source is not currently approved and compatible in this gym", "Draft exceeds planned intensity ceiling",
     "Training or weight capabilities changed", "Training inputs changed", "Review targets and measurement units", "Invalid protocol value",
+    "Invalid evidence source", "Verified provenance and evidence required", "Invalid source audit",
     "Incomplete or unsupported workout structure", "Missing or conflicting timed/distance/load prescription", "Generated intensity exceeds review limits",
     "Group format and rounds must agree", "Workout exceeds available duration; reduce workload or use a shorter source", "Draft duration is not plausible for these targets"];
   return known.includes(message) ? message : "other_database_validation";

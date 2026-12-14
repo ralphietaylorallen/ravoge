@@ -31,6 +31,8 @@ insert into quality_ids values('rower',public.save_gym_resource(null,'equipment'
 select public.save_gym_resource((select id from quality_ids where kind='rower'),'equipment','rower','QA Rower',null,null,'yards',true,'Quantity unknown');
 select public.save_gym_resource(null,'equipment','ski_erg','QA SkiErg',null,null,'yards',true,null);
 insert into quality_ids values('turf',public.save_gym_resource(null,'facility','turf','QA Turf',null,25,'yards',true,null));
+-- The published station workout includes a medicine-ball throw.
+select public.save_gym_resource(null,'facility','open_training_area','QA Throwing Area',null,15,'meters',true,null);
 select pg_temp.assert_true((select count(*)=1 and bool_and(quantity is null) from public.organization_equipment where equipment_type='rower'),'Inventory update duplicated a historical ID or invented quantity');
 select pg_temp.assert_true((select usable_length=25 and length_unit='yards' from public.organization_facilities where id=(select id from quality_ids where kind='turf')),'Turf length was lost');
 
@@ -81,7 +83,15 @@ do $$ declare result jsonb; p uuid; input jsonb; draft jsonb; revision integer; 
  insert into quality_ids values('prepared',p);
  if public.begin_booking_workout_draft('bc400000-0000-4000-8000-000000000001','bb100000-0000-4000-8000-000000000003')->>'busy'<>'true' then raise exception 'Concurrent preparation was not deduplicated'; end if;
  input:=public.get_quality_generation_input(p);
- perform public.complete_quality_prescription(p,input->>'snapshot',null,'{"reason":"not_configured"}');
+ -- The reviewed circuit alone fits a shorter session. Add timed work to
+ -- exercise the scheduled-duration guard with a full 60-minute draft.
+ draft:=jsonb_build_object('title','Timed fixture','rationale','Reviewed circuit and timed conditioning.', 'durationMinutes',60,
+   'exercises',(input->'references'->0->'exercises') || (
+     select jsonb_agg(jsonb_build_object('libraryExerciseId',id,'sets',2,'reps',1,'restSeconds',0,'load',null,
+       'notes','Controlled pace.','reason','Timed conditioning in the booked slot.',
+       'protocol',pg_temp.protocol('time','straight','','conditioning')||jsonb_build_object('workSeconds',720)) order by slug)
+     from public.exercise_library where organization_id is null and slug in ('easy-walk','easy-standing-march')));
+ perform public.complete_quality_prescription(p,input->>'snapshot',draft,'{"model":"timed-test-fixture"}');
  perform public.finish_booking_workout_draft(p);
  if public.begin_booking_workout_draft('bc400000-0000-4000-8000-000000000001','bb100000-0000-4000-8000-000000000003')->>'prescriptionId'<>p::text then raise exception 'Saved generation was duplicated'; end if;
  select jsonb_build_object('title','Coach edited session','instructions','Saved ahead of session','scheduledDate',current_date,'duration',60,'exercises',original_recommendation) into draft from public.generated_prescriptions where id=p;
