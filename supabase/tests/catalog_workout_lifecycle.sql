@@ -1,4 +1,6 @@
 begin;
+-- Derive fixture dates in the same time zone as the gym's workout schedule.
+set local time zone 'America/Denver';
 create function pg_temp.assert_true(v boolean,message text) returns void language plpgsql as $$ begin if v is distinct from true then raise exception '%',message; end if; end $$;
 create temporary table quality_ids(kind text primary key,id uuid not null);
 grant select,insert on quality_ids to authenticated;
