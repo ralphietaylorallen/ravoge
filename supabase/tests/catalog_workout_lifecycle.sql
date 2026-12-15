@@ -146,4 +146,44 @@ begin
      raise exception 'Cleanup did not preserve the authored draft and finalized snapshot';
  end if;
 end $$;
+-- An approved source may influence the catalog ranking only for its gym.
+-- Even a mapped exercise cannot unlock a source whose gear or turf is absent.
+insert into private.approved_workout_buckets (
+ organization_id,workout_code,workout_bucket,title,source_file,source_page,source_sha256,
+ minutes_max,equipment_requirements,minimum_turf_meters,program,catalog_candidates,is_enabled
+) values
+ ('bb200000-0000-4000-8000-000000000001','TST-001','core','QA approved core','fixture.pdf',1,repeat('a',64),
+  18,'{}',null,'{}','{"core":["dead-bug"]}',true),
+ ('bb200000-0000-4000-8000-000000000001','TST-002','conditioning','QA long turf','fixture.pdf',1,repeat('a',64),
+  20,'{turf}',22.86,'{}','{"conditioning":["turf-shuttle"]}',true),
+ ('bb200000-0000-4000-8000-000000000001','TST-003','core','QA missing cable','fixture.pdf',1,repeat('a',64),
+  18,'{cable_machine}',null,'{}','{"core":["front-plank"]}',true),
+ ('bb200000-0000-4000-8000-000000000002','TST-004','core','QA another gym','fixture.pdf',1,repeat('a',64),
+  18,'{}',null,'{}','{"core":["front-plank"]}',true),
+ ('bb200000-0000-4000-8000-000000000001','TST-005','core','QA pending source','fixture.pdf',1,repeat('a',64),
+  18,'{}',null,'{}','{"core":["front-plank"]}',false);
+update public.organization_facilities set usable_length=7.62,length_unit='meters'
+where organization_id='bb200000-0000-4000-8000-000000000001' and feature_type='turf';
+select pg_temp.assert_true(
+ private.approved_workout_bucket_sources('bb200000-0000-4000-8000-000000000001',
+  (select id from public.client_intakes where client_user_id='bb100000-0000-4000-8000-000000000003' order by version desc limit 1),
+  array['core','conditioning'],null,'cardio',45,7.62,gen_random_uuid())='{"core":{"dead-bug":"TST-001"}}'::jsonb,
+ 'An unapproved, unavailable, cross-gym or long-lane source influenced catalog selection');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','bb100000-0000-4000-8000-000000000002',true);
+do $$ declare draft uuid;
+begin
+ begin
+  perform count(*) from private.approved_workout_buckets;
+  raise exception 'Raw PDF programming was visible to the client API role';
+ exception when insufficient_privilege then null;
+ end;
+ draft:=(public.generate_catalog_workout(
+  'bb200000-0000-4000-8000-000000000001','bb100000-0000-4000-8000-000000000003',
+  '{"type":"strength","focus":"full_body","duration":45,"sections":["warmup","strength","accessory","core","mobility"]}',
+  gen_random_uuid())->>'prescriptionId')::uuid;
+ if not exists(select 1 from public.generated_prescriptions p where p.id=draft and p.generation_context->'approvedWorkoutSources' ? 'TST-001') then
+  raise exception 'A compatible approved PDF exercise was missing its source';
+ end if;
+end $$;
 rollback;
